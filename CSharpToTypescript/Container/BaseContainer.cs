@@ -252,7 +252,7 @@ namespace CSharpToTypescript.Container
             }
 
             string name;
-            if (type.ContainingAssembly.Name == ProjectManager.CurrentAssemblyName)
+            if (ProjectManager.IsInternalAssembly(type.ContainingAssembly))
             {
                 SyntaxTree? general = this.type.Locations[0].SourceTree;
                 SyntaxTree? current = type.Locations[0].SourceTree;

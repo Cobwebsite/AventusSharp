@@ -869,11 +869,12 @@ namespace CSharpToTypescript.Container
                         listReturns.Add("number");
                         return;
                     }
-                    SymbolInfo temp = ProjectManager.Compilation.GetSemanticModel(node.SyntaxTree).GetSymbolInfo(returnStatement.Expression);
+                    SemanticModel semanticModel = ProjectManager.GetSemanticModel(node.SyntaxTree);
+                    SymbolInfo temp = semanticModel.GetSymbolInfo(returnStatement.Expression);
                     bool isAwait = false;
                     if (returnStatement.Expression is AwaitExpressionSyntax awaitExpressionSyntax)
                     {
-                        temp = ProjectManager.Compilation.GetSemanticModel(node.SyntaxTree).GetSymbolInfo(awaitExpressionSyntax.Expression);
+                        temp = semanticModel.GetSymbolInfo(awaitExpressionSyntax.Expression);
                         isAwait = true;
                     }
                     if (temp.Symbol is ILocalSymbol localSymbol)
@@ -947,7 +948,7 @@ namespace CSharpToTypescript.Container
                 listReturns.Add(literal.ToString());
                 return;
             }
-            SymbolInfo argumentSymbol = ProjectManager.Compilation.GetSemanticModel(argument.SyntaxTree).GetSymbolInfo(argument.Expression);
+            SymbolInfo argumentSymbol = ProjectManager.GetSemanticModel(argument.SyntaxTree).GetSymbolInfo(argument.Expression);
             if (argumentSymbol.Symbol is ILocalSymbol localSymbol)
             {
                 AddTypeToListReturn(localSymbol.Type);

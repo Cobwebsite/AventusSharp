@@ -18,8 +18,35 @@ namespace CSharpToTypescript
     internal class ProjectManager
     {
         public static string? CurrentAssemblyName { get; private set; }
+        public static bool IsInternalAssembly(IAssemblySymbol? assembly)
+        {
+            return assembly != null && (assembly.Name == CurrentAssemblyName
+                || Config.internalAssemblies.Contains(assembly.Name, StringComparer.OrdinalIgnoreCase));
+        }
 #pragma warning disable CS8618 // Un champ non-nullable doit contenir une valeur non-null lors de la fermeture du constructeur. Envisagez de déclarer le champ comme nullable.
         public static Compilation Compilation { get; private set; }
+        private static readonly Dictionary<SyntaxTree, Compilation> SyntaxTreeCompilations = new();
+        private static readonly List<string> SourceProjectDirectories = new();
+
+        public static string? GetSourceProjectDirectory(string sourcePath)
+        {
+            string fullPath = Path.GetFullPath(sourcePath);
+            return SourceProjectDirectories
+                .Where(directory => Path.GetRelativePath(directory, fullPath) is var relative
+                    && relative != ".."
+                    && !relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal)
+                    && !Path.IsPathRooted(relative))
+                .OrderByDescending(directory => directory.Length)
+                .FirstOrDefault();
+        }
+
+        public static SemanticModel GetSemanticModel(SyntaxTree syntaxTree)
+        {
+            if (SyntaxTreeCompilations.TryGetValue(syntaxTree, out Compilation? compilation))
+                return compilation.GetSemanticModel(syntaxTree);
+
+            throw new ArgumentException($"No project compilation contains syntax tree '{syntaxTree.FilePath}'.", nameof(syntaxTree));
+        }
         public static ProjectConfig Config { get; private set; }
 #pragma warning restore CS8618 // Un champ non-nullable doit contenir une valeur non-null lors de la fermeture du constructeur. Envisagez de déclarer le champ comme nullable.
 
@@ -52,6 +79,17 @@ namespace CSharpToTypescript
             {
                 Project proj = await w.OpenProjectAsync(config.csProj);
                 Compilation = await proj.GetCompilationAsync() ?? throw new Exception("Can't compile");
+                SyntaxTreeCompilations.Clear();
+                SourceProjectDirectories.Clear();
+                foreach (Project sourceProject in w.CurrentSolution.Projects)
+                {
+                    if (sourceProject.FilePath != null)
+                        SourceProjectDirectories.Add(Path.GetDirectoryName(Path.GetFullPath(sourceProject.FilePath))!);
+                    Compilation? sourceCompilation = await sourceProject.GetCompilationAsync();
+                    if (sourceCompilation == null) continue;
+                    foreach (SyntaxTree tree in sourceCompilation.SyntaxTrees)
+                        SyntaxTreeCompilations[tree] = sourceCompilation;
+                }
 
                 List<INamedTypeSymbol> result = new();
                 string rootNamespaceName = proj.DefaultNamespace ?? proj.Name; // <RootNamespace>AventusSharp</RootNamespace>
@@ -210,6 +248,7 @@ namespace CSharpToTypescript
         private void LoadHttpRoute(string dll, bool isMaui)
         {
             Process p = new Process();
+            p.StartInfo.WorkingDirectory = Path.GetDirectoryName(dll)!;
             p.StartInfo.UseShellExecute = false;
             p.StartInfo.RedirectStandardOutput = true;
             p.StartInfo.RedirectStandardError = true;
@@ -237,7 +276,7 @@ namespace CSharpToTypescript
             {
                 Console.WriteLine(p.StandardError.ReadToEnd());
                 Console.WriteLine(output);
-                return;
+                throw new InvalidOperationException($"Route export failed (exit code {p.ExitCode}):{Environment.NewLine}{p.StandardError.ReadToEnd()}{output}");
             }
 
             string patternHttp = @"(?<=--- Routes HTTP ---\s+)(.*?)(?=\s+-------------------)";

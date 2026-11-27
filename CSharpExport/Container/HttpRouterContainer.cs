@@ -297,7 +297,7 @@ internal sealed class HttpRouterContainer(INamedTypeSymbol type, ClassDeclaratio
         if (full == "AventusSharp.Routes.Response.Json" || full == "AventusSharp.Routes.Response.IResponse")
         {
             var syntax = method.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax() as MethodDeclarationSyntax;
-            var model = syntax == null ? null : Model.Compilation.GetSemanticModel(syntax.SyntaxTree);
+            var model = syntax == null ? null : ProjectManager.GetSemanticModel(syntax.SyntaxTree);
             var returns = syntax?.DescendantNodes().OfType<ReturnStatementSyntax>()
                 .Select(r => r.Expression).Where(e => e != null).Cast<ExpressionSyntax>().ToList() ?? new();
             if (syntax?.ExpressionBody != null) returns.Add(syntax.ExpressionBody.Expression);

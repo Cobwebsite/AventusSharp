@@ -11,6 +11,12 @@ namespace CSharpExport;
 
 internal sealed class ProjectManager
 {
+    private static readonly Dictionary<SyntaxTree, Compilation> SyntaxTreeCompilations = new();
+
+    internal static SemanticModel? GetSemanticModel(SyntaxTree syntaxTree)
+        => SyntaxTreeCompilations.TryGetValue(syntaxTree, out var compilation)
+            ? compilation.GetSemanticModel(syntaxTree) : null;
+
     public async Task<int> Init(ProjectConfig config)
     {
         MSBuildLocator.RegisterDefaults();
@@ -18,6 +24,14 @@ internal sealed class ProjectManager
         var project = await workspace.OpenProjectAsync(config.CsProj);
         var compilation = await project.GetCompilationAsync()
             ?? throw new InvalidOperationException("Compilation Roslyn indisponible.");
+        SyntaxTreeCompilations.Clear();
+        foreach (var sourceProject in workspace.CurrentSolution.Projects)
+        {
+            var sourceCompilation = await sourceProject.GetCompilationAsync();
+            if (sourceCompilation == null) continue;
+            foreach (var tree in sourceCompilation.SyntaxTrees)
+                SyntaxTreeCompilations[tree] = sourceCompilation;
+        }
         var storable = compilation.GetTypeByMetadataName("AventusSharp.Data.IStorable")
             ?? throw new InvalidOperationException("IStorable est introuvable dans le projet source.");
         var noExport = compilation.GetTypeByMetadataName("AventusSharp.Tools.Attributes.NoExport");

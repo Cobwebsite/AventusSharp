@@ -18,8 +18,9 @@ internal static class SseMetadata
                     declaration.Body.Statements[0] is ReturnStatementSyntax returned)
                     expression = returned.Expression;
                 if (expression == null) continue;
-                if (!compilation.SyntaxTrees.Contains(expression.SyntaxTree)) continue;
-                var constant = compilation.GetSemanticModel(expression.SyntaxTree).GetConstantValue(expression);
+                var model = ProjectManager.GetSemanticModel(expression.SyntaxTree);
+                if (model == null) continue;
+                var constant = model.GetConstantValue(expression);
                 if (constant.HasValue) return constant.Value;
             }
         }

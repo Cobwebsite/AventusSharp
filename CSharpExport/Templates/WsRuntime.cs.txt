@@ -34,6 +34,8 @@ public class WsEndPointClient : IAsyncDisposable
     public TimeSpan ReconnectDelay { get; set; } = TimeSpan.FromSeconds(1);
     public TimeSpan RequestTimeout { get; set; } = TimeSpan.FromSeconds(30);
     public Action<ClientWebSocketOptions>? ConfigureWebSocket { get; set; }
+    public event Func<Task>? Connected;
+    public event Action? Disconnected;
 
     public WsEndPointClient(string path, string? baseUrl = null)
     {
@@ -45,6 +47,7 @@ public class WsEndPointClient : IAsyncDisposable
     {
         ObjectDisposedException.ThrowIf(disposed, this);
         if (socket?.State == WebSocketState.Open) return;
+        ClientWebSocket? connectedSocket = null;
         await connectLock.WaitAsync(cancellationToken);
         try
         {
@@ -58,9 +61,21 @@ public class WsEndPointClient : IAsyncDisposable
             }
             catch { next.Dispose(); throw; }
             socket = next;
+            connectedSocket = next;
             _ = ReceiveAsync(next);
         }
         finally { connectLock.Release(); }
+        try
+        {
+            if (Connected is { } handlers)
+                foreach (Func<Task> handler in handlers.GetInvocationList()) await handler();
+        }
+        catch
+        {
+            if (ReferenceEquals(socket, connectedSocket)) socket = null;
+            connectedSocket?.Dispose();
+            throw;
+        }
     }
 
     public async Task SendAsync(string channel, object? data = null, string? uid = null,
@@ -185,6 +200,7 @@ public class WsEndPointClient : IAsyncDisposable
             current.Dispose();
             if (active)
             {
+                Disconnected?.Invoke();
                 failure ??= new WebSocketException("La connexion WebSocket est fermée.");
                 foreach (var request in pending.Values) request.TrySetException(failure);
                 pending.Clear();
@@ -200,6 +216,7 @@ public class WsEndPointClient : IAsyncDisposable
         disposed = true;
         var current = socket;
         socket = null;
+        if (current is not null) Disconnected?.Invoke();
         if (current is { State: WebSocketState.Open })
         {
             try { await current.CloseAsync(WebSocketCloseStatus.NormalClosure, null, CancellationToken.None); }

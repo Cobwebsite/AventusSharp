@@ -9,14 +9,45 @@ internal abstract class BaseClassContainer(
     CompilationUnitSyntax root, SemanticModel model, INamedTypeSymbol? noExport)
     : BaseContainer(type, declaration, root, model, noExport)
 {
-    public override string Usings => string.Join("\n", Root.Usings
-        .Where(u => u.Name?.ToString().StartsWith("AventusSharp", StringComparison.Ordinal) != true)
-        .Select(u => u.ToFullString().Trim())
-        .Concat(PropertySymbols().SelectMany(x => x.Property.GetAttributes())
-            .Where(a => a.AttributeClass != null &&
-                !a.AttributeClass.ContainingNamespace.ToDisplayString().StartsWith("AventusSharp", StringComparison.Ordinal))
-            .Select(a => "using " + a.AttributeClass!.ContainingNamespace.ToDisplayString() + ";"))
-        .Distinct());
+    public override string Usings
+    {
+        get
+        {
+            var namespaces = new HashSet<string>();
+            foreach (var property in PropertySymbols())
+            {
+                AddTypeNamespaces(property.Property.Type, namespaces);
+                AddAttributeNamespaces(property.Property, namespaces);
+            }
+            AddAttributeNamespaces(Type, namespaces);
+            return string.Join("\n", Root.Usings
+                .Where(u => u.Name != null && namespaces.Contains(u.Name.ToString()))
+                .Select(u => u.ToFullString().Trim())
+                .Concat(namespaces.Select(ns => "using " + ns + ";"))
+                .Distinct());
+        }
+    }
+
+    private static void AddAttributeNamespaces(ISymbol symbol, HashSet<string> namespaces)
+    {
+        foreach (var attribute in symbol.GetAttributes())
+            if (IsExportedAttribute(attribute.AttributeClass) && attribute.AttributeClass != null)
+                AddTypeNamespaces(attribute.AttributeClass, namespaces);
+    }
+
+    private static void AddTypeNamespaces(ITypeSymbol type, HashSet<string> namespaces)
+    {
+        if (type is IArrayTypeSymbol array)
+        {
+            AddTypeNamespaces(array.ElementType, namespaces);
+            return;
+        }
+        if (type is not INamedTypeSymbol named) return;
+        var ns = named.ContainingNamespace.ToDisplayString();
+        if (!string.IsNullOrEmpty(ns) && ns != "<global namespace>" &&
+            !ns.StartsWith("AventusSharp", StringComparison.Ordinal)) namespaces.Add(ns);
+        foreach (var argument in named.TypeArguments) AddTypeNamespaces(argument, namespaces);
+    }
 
     private static bool IsAventusType(ITypeSymbol type) => type switch
     {

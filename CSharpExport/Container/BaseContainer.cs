@@ -29,6 +29,19 @@ internal abstract class BaseContainer(
     protected void RemoveIndent() => fileWriter.RemoveIndent();
     protected static bool HasAttribute(ISymbol symbol, INamedTypeSymbol? attribute) => attribute != null &&
         symbol.GetAttributes().Any(a => SymbolEqualityComparer.Default.Equals(a.AttributeClass, attribute));
+    protected static bool IsExportedAttribute(INamedTypeSymbol? attributeClass)
+    {
+        if (attributeClass == null) return true;
+        if (attributeClass.ContainingNamespace.ToDisplayString().StartsWith("AventusSharp", StringComparison.Ordinal))
+            return false;
+        for (var current = attributeClass.BaseType; current != null; current = current.BaseType)
+        {
+            if (current.OriginalDefinition.ToDisplayString() is
+                "AventusSharp.Data.Attributes.SqlTransform" or
+                "AventusSharp.Data.Attributes.SqlTransform<T>") return false;
+        }
+        return true;
+    }
     protected static SyntaxList<AttributeListSyntax> PublicAttributes(ISymbol symbol, SyntaxList<AttributeListSyntax> lists)
     {
         var retained = new List<AttributeListSyntax>();
@@ -37,7 +50,7 @@ internal abstract class BaseContainer(
             var attributes = list.Attributes.Where(syntax => !symbol.GetAttributes().Any(attribute =>
                 attribute.ApplicationSyntaxReference?.SyntaxTree == syntax.SyntaxTree &&
                 attribute.ApplicationSyntaxReference.Span == syntax.Span &&
-                attribute.AttributeClass?.ContainingNamespace.ToDisplayString().StartsWith("AventusSharp", StringComparison.Ordinal) == true));
+                !IsExportedAttribute(attribute.AttributeClass)));
             var filtered = list.WithAttributes(SyntaxFactory.SeparatedList(attributes));
             if (filtered.Attributes.Count > 0) retained.Add(filtered);
         }

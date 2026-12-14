@@ -60,6 +60,23 @@ public sealed class DataNullableTypeTests
     }
 
     [Test]
+    public async Task Captured_enum_value_is_used_as_a_query_value()
+    {
+        await NullablePrimitiveRecord.Create(new NullablePrimitiveRecord
+        {
+            State = PrimitiveRecordState.Ready
+        });
+
+        PrimitiveRecordState kind = PrimitiveRecordState.Ready;
+        var result = await Manager.WhereWithErrorNoCache<NullablePrimitiveRecord>(
+            item => item.State == kind);
+
+        Assert.That(result.Success, Is.True,
+            IntegrationEnvironment.ErrorMessages(result.Errors));
+        Assert.That(result.Result, Has.Count.EqualTo(1));
+    }
+
+    [Test]
     public async Task Nullable_value_types_support_null_and_value_queries()
     {
         await NullablePrimitiveRecord.Create(new NullablePrimitiveRecord());

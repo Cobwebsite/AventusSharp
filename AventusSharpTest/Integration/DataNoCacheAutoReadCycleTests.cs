@@ -74,6 +74,6 @@ public sealed class DataNoCacheAutoReadCycleTests
         var roots = loaded.Result!.Where(item => item.Id == first!.Id || item.Id == second!.Id).ToList();
         Assert.That(roots, Has.Count.EqualTo(2));
         Assert.That(roots, Has.All.Matches<NoCacheCycleRoom>(room =>
-            room.Lamps.Count == 1 && ReferenceEquals(room.Lamps[0].Room, room)));
+            room is not null && room.Lamps.Count == 1 && ReferenceEquals(room.Lamps[0].Room, room)));
     }
 }

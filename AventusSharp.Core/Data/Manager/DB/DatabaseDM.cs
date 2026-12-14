@@ -81,9 +81,9 @@ namespace AventusSharp.Data.Manager.DB
             return base.UpdateLogic(values);
         }
 
-        protected override sealed Task<ResultWithError<List<X>>> WhereLogic<X>(Expression<Func<X, bool>> func)
+        protected override sealed Task<ResultWithError<List<X>>> WhereLogic<X>(Expression<Func<X, bool>> func, bool isSingle)
         {
-            return base.WhereLogic(func);
+            return base.WhereLogic(func, isSingle);
         }
     }
     public class GenericDatabaseDM<T, U> : GenericDM<T, U>, IDatabaseDM where T : IGenericDM<U>, new() where U : IStorable
@@ -483,13 +483,13 @@ namespace AventusSharp.Data.Manager.DB
         }
 
 
-        protected override Task<ResultWithError<List<X>>> WhereLogic<X>(Expression<Func<X, bool>> func)
+        protected override Task<ResultWithError<List<X>>> WhereLogic<X>(Expression<Func<X, bool>> func, bool isSingle)
         {
             if (NeedLocalCache)
             {
                 return WhereWithErrorCache(func);
             }
-            return WhereWithErrorNoCache(func);
+            return WhereWithErrorNoCache(func, isSingle);
         }
 
         public async Task<ResultWithError<List<X>>> WhereWithErrorCache<X>(Expression<Func<X, bool>> func) where X : U
@@ -533,8 +533,17 @@ namespace AventusSharp.Data.Manager.DB
 
         public Task<ResultWithError<List<X>>> WhereWithErrorNoCache<X>(Expression<Func<X, bool>> func) where X : U
         {
+            return WhereWithErrorNoCache(func, false);
+        }
+
+        internal Task<ResultWithError<List<X>>> WhereWithErrorNoCache<X>(Expression<Func<X, bool>> func, bool isSingle) where X : U
+        {
             DatabaseQueryBuilder<X> queryBuilder = new(Storage, this);
             queryBuilder.Where(func);
+            if (isSingle)
+            {
+                queryBuilder.Take(1);
+            }
             return queryBuilder.RunWithError();
         }
 

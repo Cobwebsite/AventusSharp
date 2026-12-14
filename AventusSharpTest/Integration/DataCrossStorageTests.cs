@@ -53,10 +53,10 @@ public sealed class DataCrossStorageTests
         Assert.That(ownerColumns.Success && ownerKeys.Success && joinColumns.Success && joinKeys.Success,
             Is.True, IntegrationEnvironment.ErrorMessages(ownerColumns.Errors.Concat(ownerKeys.Errors).Concat(joinColumns.Errors).Concat(joinKeys.Errors)));
         Assert.That(ownerColumns.Result!.Select(row => row["name"]), Does.Contain("Record"));
-        Assert.That(ownerKeys.Result, Has.None.Matches<Dictionary<string, string?>>(row => row["table"] == "dedicated_storage_records"));
+        Assert.That(ownerKeys.Result, Has.None.Matches<Dictionary<string, string?>>(row => row is not null && row["table"] == "dedicated_storage_records"));
         Assert.That(joinColumns.Result!.Select(row => row["name"]), Does.Contain(multiple.TableIntermediateKey2));
-        Assert.That(joinKeys.Result, Has.Some.Matches<Dictionary<string, string?>>(row => row["table"] == "cross_storage_owners"));
-        Assert.That(joinKeys.Result, Has.None.Matches<Dictionary<string, string?>>(row => row["table"] == "dedicated_storage_records"));
+        Assert.That(joinKeys.Result, Has.Some.Matches<Dictionary<string, string?>>(row => row is not null && row["table"] == "cross_storage_owners"));
+        Assert.That(joinKeys.Result, Has.None.Matches<Dictionary<string, string?>>(row => row is not null && row["table"] == "dedicated_storage_records"));
     }
 
     [SetUp]

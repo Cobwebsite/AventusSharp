@@ -66,7 +66,7 @@ namespace AventusSharp.WebSocket
         {
             WsEndPoint? endPoint = endPointInstances.Values.FirstOrDefault(p => p.GetType() == typeof(T));
             if (endPoint == null) return null;
-            if(endPoint is T t) return t;
+            if (endPoint is T t) return t;
             return null;
         }
         public static WebSocketConnection? GetConnection<T>(string sessionId) where T : WsEndPoint
@@ -105,6 +105,10 @@ namespace AventusSharp.WebSocket
             return Register(typesEndpoint, typesRoute);
         }
 
+        public static VoidWithError Register(Assembly?[] assemblies)
+        {
+            return Register((IEnumerable<Assembly?>)assemblies);
+        }
         public static VoidWithError Register(IEnumerable<Assembly?> assemblies)
         {
             ArgumentNullException.ThrowIfNull(assemblies);
@@ -118,6 +122,10 @@ namespace AventusSharp.WebSocket
                 types.Where(type => type.GetInterfaces().Contains(typeof(IWsRouter))));
         }
 
+        public static VoidWithError Register(Type[] typesEndpoint, Type[] typesRoute)
+        {
+            return Register((IEnumerable<Type>)typesEndpoint, (IEnumerable<Type>)typesRoute);
+        }
         public static VoidWithError Register(IEnumerable<Type> typesEndpoint, IEnumerable<Type> typesRoute)
         {
             VoidWithError result;

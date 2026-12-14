@@ -1,8 +1,10 @@
 using AventusSharp.Localization;
+using AventusSharp.Routes.Attributes;
 using AventusSharp.Tools;
 using HttpMultipartParser;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
+using Newtonsoft.Json.Serialization;
 using System;
 using System.Collections;
 using System.Collections.Generic;
@@ -13,6 +15,8 @@ using System.Reflection;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using AventusSharp.Hosting;
+using Microsoft.Extensions.Logging;
+using Path = System.IO.Path;
 
 namespace AventusSharp.Routes.Request
 {
@@ -233,23 +237,19 @@ namespace AventusSharp.Routes.Request
                     {
                         if (!files.ContainsKey(realName))
                         {
-                            string tempFolder = RouterMiddleware.config.FileUploadTempDir;
-                            if (!Directory.Exists(tempFolder))
-                            {
-                                Directory.CreateDirectory(tempFolder);
-                            }
-                            string filePath = Path.Combine(tempFolder, fileName);
-                            if (File.Exists(filePath))
-                            {
-                                File.Delete(filePath);
-                            }
+                            string tempFolder = Path.GetFullPath(RouterMiddleware.config.FileUploadTempDir);
+                            Directory.CreateDirectory(tempFolder);
+                            string extension = Path.GetExtension(fileName);
+                            if (!Regex.IsMatch(extension, @"\A\.[a-zA-Z0-9]{1,16}\z"))
+                                extension = ".tmp";
+                            string filePath = Path.Combine(tempFolder, Guid.NewGuid().ToString("N") + extension);
                             HttpFile file = new HttpFile(
                                 name,
                                 fileName,
                                 filePath,
                                 type,
-                                new FileStream(filePath, FileMode.Create),
-                                RouterMiddleware.config.FileUploadTempDir);
+                                new FileStream(filePath, FileMode.CreateNew, FileAccess.Write),
+                                tempFolder);
                             files.Add(realName, file);
                         }
                     }
@@ -257,19 +257,44 @@ namespace AventusSharp.Routes.Request
 
                 };
 
-                // You can parse synchronously:
                 await parser.RunAsync();
-                foreach (HttpFile file in files.Values)
-                {
-                    file.stream?.Close();
-                    file.stream?.Dispose();
-                }
             }
             catch (Exception e)
             {
                 result.Errors.Add(new(RouteErrorCode.UnknownError, e));
             }
+            finally
+            {
+                foreach (HttpFile file in files.Values)
+                {
+                    try
+                    {
+                        file.stream?.Dispose();
+                    }
+                    catch (Exception e)
+                    {
+                        result.Errors.Add(new(RouteErrorCode.UnknownError, e));
+                    }
+                }
+            }
             return result;
+        }
+
+        internal void DeleteTemporaryFiles()
+        {
+            foreach (HttpFile file in files.Values)
+            {
+                try
+                {
+                    // The stream retains the original path even if the handler moves or copies the upload.
+                    File.Delete(file.stream!.Name);
+                }
+                catch (Exception e)
+                {
+                    AventusLogger.Instance.LogError(e, "Unable to delete a temporary multipart upload.");
+                }
+            }
+            files.Clear();
         }
 
         private async Task<VoidWithRouteError> ParseJson()
@@ -415,9 +440,14 @@ namespace AventusSharp.Routes.Request
         /// <param name="propPath">Path where to find data</param>
         /// <param name="isOptional">Determine if data is required</param>
         /// <returns></returns>
-        public ResultWithRouteError<object> GetData(Type type, string propPath, bool isOptional)
+        public ResultWithError<object> GetData(Type type, string propPath, bool isOptional)
         {
-            ResultWithRouteError<object> result = new();
+            return Task.Run(() => GetDataAsync(type, propPath, isOptional)).GetAwaiter().GetResult();
+        }
+
+        public async Task<ResultWithError<object>> GetDataAsync(Type type, string propPath, bool isOptional)
+        {
+            ResultWithError<object> result = new();
 
             try
             {
@@ -458,7 +488,10 @@ namespace AventusSharp.Routes.Request
                 if (temp != null)
                 {
                     AddFileToResult(propPath, temp);
-                    result.Result = temp;
+                    IContractResolver contractResolver = JsonSerializer.CreateDefault(RouterMiddleware.config.JSONSettings).ContractResolver;
+                    await ValidateAsync(temp, result.Errors, contractResolver, new HashSet<object>(ReferenceEqualityComparer.Instance));
+                    if (result.Success)
+                        result.Result = temp;
                 }
             }
             catch (Exception e)
@@ -466,6 +499,94 @@ namespace AventusSharp.Routes.Request
                 result.Errors.Add(new RouteError(RouteErrorCode.UnknownError, e));
             }
             return result;
+        }
+
+        private static async Task ValidateAsync(object item, List<GenericError> errors, IContractResolver contractResolver, HashSet<object> visited)
+        {
+            Type type = item.GetType();
+            if (item is HttpFile || !visited.Add(item))
+            {
+                return;
+            }
+
+            JsonContract contract = contractResolver.ResolveContract(type);
+            if (item is IDictionary dictionary)
+            {
+                foreach (object? value in dictionary.Values)
+                {
+                    if (value != null)
+                        await ValidateAsync(value, errors, contractResolver, visited);
+                }
+                return;
+            }
+
+            if (contract is JsonArrayContract && item is IEnumerable collection)
+            {
+                foreach (object? element in collection)
+                {
+                    if (element != null)
+                        await ValidateAsync(element, errors, contractResolver, visited);
+                }
+                return;
+            }
+
+            if (contract is not JsonObjectContract objectContract)
+            {
+                return;
+            }
+
+            foreach (MemberInfo member in type.GetMembers(BindingFlags.Public | BindingFlags.Instance))
+            {
+                var validators = member.GetCustomAttributes<ValidationRequest>(inherit: true).ToArray();
+                if (validators.Length > 1 && member.GetCustomAttribute<ValidationOrder>(inherit: true) is { } order)
+                {
+                    validators = validators.OrderBy(validator =>
+                    {
+                        int index = Array.IndexOf(order.ValidatorTypes, validator.GetType());
+                        return index < 0 ? int.MaxValue : index;
+                    }).ToArray();
+                }
+
+                bool traverse = objectContract.Properties.Any(property =>
+                    property.UnderlyingName == member.Name && !property.Ignored && property.Readable &&
+                    property.PropertyType != null &&
+                    contractResolver.ResolveContract(property.PropertyType) is JsonObjectContract or JsonArrayContract or JsonDictionaryContract);
+                if (validators.Length == 0 && !traverse)
+                    continue;
+
+                Type fieldType;
+                object? value;
+                switch (member)
+                {
+                    case FieldInfo field:
+                        fieldType = field.FieldType;
+                        value = field.GetValue(item);
+                        break;
+                    case PropertyInfo property when property.GetMethod?.IsPublic == true && property.GetIndexParameters().Length == 0:
+                        fieldType = property.PropertyType;
+                        value = property.GetValue(item);
+                        break;
+                    default:
+                        continue;
+                }
+
+                foreach (ValidationRequest validator in validators)
+                {
+                    var validationContext = new ValidationRequestContext(member.Name, fieldType, member.ReflectedType, item);
+                    ValidationRequestResult validation = await validator.IsValid(value, validationContext);
+                    foreach (GenericError error in validation.Errors)
+                    {
+                        errors.Add(error);
+                    }
+                    if (validation.Errors.Count > 0)
+                    {
+                        break;
+                    }
+                }
+
+                if (traverse && value != null)
+                    await ValidateAsync(value, errors, contractResolver, visited);
+            }
         }
 
     }

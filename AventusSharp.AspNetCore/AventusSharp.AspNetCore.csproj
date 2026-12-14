@@ -1,8 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
-    <Version>0.0.23</Version>
+    <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
+    <Version>0.0.27</Version>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
@@ -31,7 +31,7 @@
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <ProjectReference Include="..\AventusSharp.Core\AventusSharp.Core.csproj" />
     <PackageReference Include="Newtonsoft.Json" Version="13.0.4" />
-    <PackageReference Include="Scriban" Version="7.2.5" />
+    <PackageReference Include="Scriban" Version="7.6.1" />
   </ItemGroup>
 
 </Project>

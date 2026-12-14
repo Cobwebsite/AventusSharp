@@ -22,6 +22,8 @@ public sealed class DiagramGenerationTests
 
         Assert.That(device.Fields.Select(field => field.Name), Does.Contain("Name"));
         Assert.That(device.Fields.Select(field => field.Name), Does.Contain("Brightness"));
+        Assert.That(device.Fields.Select(field => field.Name), Does.Contain("InstalledOn"));
+        Assert.That(device.Fields.Select(field => field.Name), Does.Contain("LastSeen"));
         Assert.That(device.Fields.Select(field => field.Name), Does.Not.Contain("RuntimeState"));
         Assert.That(device.Fields.Single(field => field.Name == "Id").PrimaryKey, Is.True);
     }

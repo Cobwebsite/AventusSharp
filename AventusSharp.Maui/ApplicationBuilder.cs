@@ -45,6 +45,14 @@ public static class AventusMauiExtension
     /// Initializes the AventusSharp data managers by scanning the supplied
     /// assemblies for models and managers.
     /// </summary>
+    public static MauiApp UseAventusData(this MauiApp app, Assembly?[] assemblies, Action<DataManagerConfig>? config = null)
+    {
+        return app.UseAventusData((IEnumerable<Assembly?>)assemblies, config);
+    }
+    /// <summary>
+    /// Initializes the AventusSharp data managers by scanning the supplied
+    /// assemblies for models and managers.
+    /// </summary>
     public static MauiApp UseAventusData(this MauiApp app, IEnumerable<Assembly?> assemblies, Action<DataManagerConfig>? config = null)
     {
         ArgumentNullException.ThrowIfNull(app);
@@ -79,6 +87,13 @@ public static class AventusMauiExtension
     /// <summary>
     /// Registers AventusSharp routes found in the supplied assemblies.
     /// </summary>
+    public static MauiApp UseAventusHttp(this MauiApp app, Assembly?[] assemblies, Action<RouterConfig>? config = null)
+    {
+        return app.UseAventusHttp((IEnumerable<Assembly?>)assemblies, config);
+    }
+    /// <summary>
+    /// Registers AventusSharp routes found in the supplied assemblies.
+    /// </summary>
     public static MauiApp UseAventusHttp(this MauiApp app, IEnumerable<Assembly?> assemblies, Action<RouterConfig>? config = null)
     {
         ArgumentNullException.ThrowIfNull(app);
@@ -110,6 +125,11 @@ public static class AventusMauiExtension
         return app.UseAventusScheduler([Assembly.GetEntryAssembly()], config);
     }
 
+    /// <summary>Discovers and starts schedulable tasks from the supplied assemblies.</summary>
+    public static MauiApp UseAventusScheduler(this MauiApp app, Assembly?[] assemblies, Action<SchedulerManagerConfig>? config = null)
+    {
+        return app.UseAventusScheduler((IEnumerable<Assembly?>)assemblies, config);
+    }
     /// <summary>Discovers and starts schedulable tasks from the supplied assemblies.</summary>
     public static MauiApp UseAventusScheduler(this MauiApp app, IEnumerable<Assembly?> assemblies, Action<SchedulerManagerConfig>? config = null)
     {

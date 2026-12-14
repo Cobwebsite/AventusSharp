@@ -20,6 +20,7 @@ const packages = [
   ["AventusSharp.Data.Mssql", "AventusSharp.Data.Mssql/AventusSharp.Data.Mssql.csproj"],
   ["AventusSharp.Converter", "CSharpToTypescript/CSharpToTypescript.csproj"],
   ["AventusSharp.DatabaseQuery", "DatabaseQuery/DatabaseQuery.csproj"],
+  ["AventusSharp.CSharpExport", "CSharpExport/CSharpExport.csproj"],
 ];
 
 const packageJson = JSON.parse(readFileSync(join(repositoryRoot, "package.json")));
@@ -34,11 +35,6 @@ const [major, minor, patch] = currentVersion.split("-")[0].split(".").map(Number
 const newVersion = `${major}.${minor}.${patch + 1}`;
 const answer = await rl.question(`La version actuelle est ${currentVersion}. Augmenter vers ${newVersion} ? (y/n) `);
 const version = answer.toLowerCase().trim() === "y" ? newVersion : currentVersion;
-
-if(newVersion != currentVersion) {
-  packageJson.version = newVersion;
-  writeFileSync(join(repositoryRoot, "package.json"), JSON.stringify(packageJson, undefined, 4))
-}
 
 function run(command, args) {
   console.log(`> ${command} ${args.join(" ")}`);
@@ -56,41 +52,34 @@ function run(command, args) {
   }
 }
 
-const originals = new Map();
 const artifactsDirectory = join(repositoryRoot, "artifacts", "packages");
 
 try {
-  for (const [, relativeProject] of packages) {
-    const project = join(repositoryRoot, relativeProject);
-    const content = readFileSync(project, "utf8");
-    if (!/<Version>[^<]+<\/Version>/.test(content)) {
-      throw new Error(`No <Version> element found in ${relativeProject}`);
-    }
-    originals.set(project, content);
-    if (!dryRun) {
-      writeFileSync(
-        project,
-        content.replace(/<Version>[^<]+<\/Version>/, `<Version>${version}</Version>`),
-        "utf8"
-      );
-    }
-  }
-
   if (!dryRun) {
-    rmSync(artifactsDirectory, { recursive: true, force: true });
     mkdirSync(artifactsDirectory, { recursive: true });
   }
 
   run("dotnet", ["build", "AventusSharp.sln", "--configuration", "Release"]);
 
-  for (const [, relativeProject] of packages) {
+  for (const [packageId, relativeProject] of packages) {
+    if (!dryRun) {
+      rmSync(join(artifactsDirectory, `${packageId}.${version}.nupkg`), { force: true });
+    }
     run("dotnet", [
       "pack",
       relativeProject,
       "--configuration", "Release",
       "--no-build",
+      `-p:PackageVersion=${version}`,
+      "-p:IncludeSymbols=false",
+      "-p:ExcludePackageDebugSymbols=true",
       "--output", artifactsDirectory
     ]);
+  }
+
+  if (!dryRun && version !== currentVersion) {
+    packageJson.version = version;
+    writeFileSync(join(repositoryRoot, "package.json"), JSON.stringify(packageJson, undefined, 4));
   }
 
   if (!skipPublish) {
@@ -113,11 +102,6 @@ try {
 
   rl.close();
 } catch (error) {
-  if (!dryRun) {
-    for (const [project, content] of originals) {
-      writeFileSync(project, content, "utf8");
-    }
-  }
   console.error(error instanceof Error ? error.message : error);
   process.exit(1);
 }

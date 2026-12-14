@@ -38,6 +38,28 @@ public sealed class MySqlDeviceManager : DatabaseDM<MySqlDeviceManager, MySqlDev
     protected override IDBStorage? DefineStorage() => DatabaseContainers.MySql;
 }
 
+public enum DeviceState
+{
+    Ready,
+    Running,
+    Stopped
+}
+
+[SqlName("mysql_unique_states")]
+public sealed class MySqlUniqueState : Storable<MySqlUniqueState>
+{
+    [Unique("State already exists")]
+    public DeviceState State { get; set; }
+
+    [Unique("Optional state already exists")]
+    public DeviceState? OptionalState { get; set; }
+}
+
+public sealed class MySqlUniqueStateManager : DatabaseDM<MySqlUniqueStateManager, MySqlUniqueState>
+{
+    protected override IDBStorage? DefineStorage() => DatabaseContainers.MySql;
+}
+
 [SqlName("postgresql_devices")]
 public sealed class PostgreSqlDevice : StorableTimestamp<PostgreSqlDevice>, IContainerDevice
 {

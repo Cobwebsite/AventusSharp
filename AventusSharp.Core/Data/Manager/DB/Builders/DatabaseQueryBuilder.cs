@@ -84,7 +84,53 @@ namespace AventusSharp.Data.Manager.DB.Builders
                     Errors = runErrors
                 };
             }
-            MergeScopeAndWhere();
+            return await RunWithScope(RunQuery);
+        }
+
+        private async Task<TResult> RunWithScope<TResult>(Func<Task<TResult>> run)
+        {
+            if (_noScope || (ManualScopes ?? Scopes) is not { Count: > 0 })
+            {
+                return await run();
+            }
+
+            var originalWheres = Wheres;
+            bool originalPostProcessing = RequiresPostProcessing;
+            Dictionary<string, object>? scopeParameters = ReplaceWhereByParameters ? new() : null;
+            try
+            {
+                // A scope can return a different predicate for each context.
+                info = null;
+                MergeScopeAndWhere(scopeParameters);
+                if (scopeParameters != null)
+                {
+                    foreach (var (name, value) in scopeParameters)
+                    {
+                        WhereParamsInfo[name].SetValue(value);
+                    }
+                }
+
+                return await run();
+            }
+            finally
+            {
+                if (scopeParameters != null)
+                {
+                    foreach (string name in scopeParameters.Keys)
+                    {
+                        WhereParamsInfo.Remove(name);
+                    }
+                }
+
+                Wheres = originalWheres;
+                RequiresPostProcessing = originalPostProcessing;
+                QueryScopes.Clear();
+                info = null;
+            }
+        }
+
+        private async Task<ResultWithError<List<T>>> RunQuery()
+        {
             List<LambdaExpression> ignoredProjection = IgnoredExpressions.ToList();
             bool defaultProjection = AllMembersByPath.TryGetValue("", out bool allMembers) && allMembers;
             bool restoreIgnoredProjection = ignoredProjection.Count > 0 &&  (RequiresPostProcessing || RequiresPostSort || RequiresPostGroup);
@@ -192,10 +238,14 @@ namespace AventusSharp.Data.Manager.DB.Builders
                 };
             }
 
-            MergeScopeAndWhere();
+            return await RunWithScope(() => RunStream(action));
+        }
+
+        private async Task<VoidWithError> RunStream(Func<T, Task<VoidWithError>> action)
+        {
             if (RequiresPostProcessing || RequiresPostSort || RequiresPostGroup)
             {
-                ResultWithError<List<T>> loaded = await RunWithError();
+                ResultWithError<List<T>> loaded = await RunQuery();
                 VoidWithError processed = new VoidWithError { Errors = loaded.Errors };
 
                 if (!processed.Success || loaded.Result == null)
@@ -372,6 +422,10 @@ namespace AventusSharp.Data.Manager.DB.Builders
         public async Task<ResultWithError<T>> SingleWithError()
         {
             ResultWithError<T> result = new ResultWithError<T>();
+            if (!LimitSize.HasValue || LimitSize.Value > 1)
+            {
+                Take(1);
+            }
             ResultWithError<List<T>> runResult = await RunWithError();
             result.Errors = runResult.Errors;
             if (runResult.Result != null && runResult.Result.Count > 0)

@@ -884,6 +884,11 @@ public class DatabaseGenericBuilder<T> : ILambdaTranslatable where T : IStorable
     }
     protected void MergeScopeAndWhere()
     {
+        MergeScopeAndWhere(null);
+    }
+
+    private protected void MergeScopeAndWhere(Dictionary<string, object>? scopeParameters)
+    {
         QueryScopes.Clear();
         if (_noScope)
         {
@@ -894,7 +899,7 @@ public class DatabaseGenericBuilder<T> : ILambdaTranslatable where T : IStorable
 
         scopes = scopes.ToList();
 
-        LambdaTranslator<T> translator = new(this);
+        LambdaTranslator<T> translator = new(this) { ScopeParameters = scopeParameters };
         WhereGroup whereGroup = new();
         bool hasScope = false;
         foreach (var scope in scopes)

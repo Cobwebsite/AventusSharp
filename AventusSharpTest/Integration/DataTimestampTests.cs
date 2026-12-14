@@ -86,8 +86,8 @@ public sealed class DataTimestampTests
 
         Assert.That(result.Success, Is.True, IntegrationEnvironment.ErrorMessages(result.Errors));
         Assert.That(items, Has.All.Matches<TimestampedRecord>(
-            item => item.CreatedDate >= before && item.CreatedDate <= after));
+            item => item is not null && item.CreatedDate >= before && item.CreatedDate <= after));
         Assert.That(items, Has.All.Matches<TimestampedRecord>(
-            item => item.UpdatedDate >= before && item.UpdatedDate <= after));
+            item => item is not null && item.UpdatedDate >= before && item.UpdatedDate <= after));
     }
 }

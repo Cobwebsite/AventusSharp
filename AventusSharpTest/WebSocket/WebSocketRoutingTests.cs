@@ -486,8 +486,8 @@ public sealed class WebSocketRoutingTests
         var socket = new CapturingWebSocket();
         var context = CreateWebSocketContext("/lifecycle-ws", socket);
 
-        Assert.DoesNotThrowAsync(async () =>
-            await WebSocketMiddleware.OnRequest(
+        await Assert.DoesNotThrowAsync(() =>
+            WebSocketMiddleware.OnRequest(
                 context,
                 () => Task.CompletedTask));
         await LifecycleEndPoint.Closed.Task;
@@ -579,7 +579,7 @@ public sealed class WebSocketRoutingTests
     {
         var (endpoint, connection, socket) = CreateConnection();
 
-        Assert.DoesNotThrowAsync(async () => await endpoint.Route(
+        await Assert.DoesNotThrowAsync(() => endpoint.Route(
             connection,
             path,
             new WebSocketRouterBody(null),

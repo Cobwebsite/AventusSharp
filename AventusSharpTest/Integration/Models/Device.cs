@@ -73,6 +73,30 @@ public sealed class ScopedRecordManager : DatabaseDM<ScopedRecordManager, Scoped
 {
 }
 
+[CurrentClubScope]
+[SqlName("club_scoped_records")]
+public sealed class ClubScopedRecord : Storable<ClubScopedRecord>
+{
+    public int ClubId { get; set; }
+
+    [Unique]
+    public string Name { get; set; } = "";
+}
+
+public sealed class CurrentClubScopeAttribute : Scope<ClubScopedRecord>
+{
+    public override Expression<Func<ClubScopedRecord, bool>>? Where(IAventusContext? context)
+    {
+        if (context?.Items.TryGetValue(nameof(ClubScopedRecord.ClubId), out var value) != true
+            || value is not int clubId)
+        {
+            return null;
+        }
+
+        return item => item.ClubId == clubId;
+    }
+}
+
 public sealed class VisibleScopedRecordAttribute : Scope<ScopedRecord>
 {
     public override Expression<Func<ScopedRecord, bool>>? Where(IAventusContext? context) =>

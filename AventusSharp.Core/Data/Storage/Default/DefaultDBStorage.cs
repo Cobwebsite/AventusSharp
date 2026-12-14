@@ -3437,10 +3437,9 @@ namespace AventusSharp.Data.Storage.Default
             {
                 if (member == null) continue;
 
-                DbType? type = TableMemberInfoSql.GetDbType(member.MemberType, member);
-                if (type == null) continue;
+                if (member is not ITableMemberInfoSqlWritable writable) continue;
 
-                string typeTxt = GetSqlColumnType((DbType)type, member);
+                string typeTxt = GetSqlColumnType(writable.SqlType, member);
 
                 DiagramField field = new DiagramField()
                 {

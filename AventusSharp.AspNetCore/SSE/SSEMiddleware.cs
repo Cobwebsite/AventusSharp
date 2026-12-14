@@ -43,6 +43,10 @@ public class SSEMiddleware
         return Register(typesEndpoint);
     }
 
+    public static VoidWithError Register(Assembly?[] assemblies)
+    {
+        return Register((IEnumerable<Assembly?>)assemblies);
+    }
     public static VoidWithError Register(IEnumerable<Assembly?> assemblies)
     {
         ArgumentNullException.ThrowIfNull(assemblies);
@@ -55,6 +59,10 @@ public class SSEMiddleware
         return Register(typesEndpoint);
     }
 
+    public static VoidWithError Register(Type[] typesEndpoint)
+    {
+        return Register((IEnumerable<Type>)typesEndpoint);
+    }
     public static VoidWithError Register(IEnumerable<Type> typesEndpoint)
     {
         VoidWithError result;

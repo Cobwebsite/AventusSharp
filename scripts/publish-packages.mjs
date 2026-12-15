@@ -52,6 +52,7 @@ function run(command, args) {
   }
 }
 
+const originals = new Map();
 const artifactsDirectory = join(repositoryRoot, "artifacts", "packages");
 
 try {

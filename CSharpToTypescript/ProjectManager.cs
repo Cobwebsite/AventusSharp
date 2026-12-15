@@ -172,7 +172,7 @@ namespace CSharpToTypescript
 
             (string targetFrameworkArg, string extraArgs) = Parsecsproj();
 
-            string cmd = $"build \"{Config.csProj}\"{targetFrameworkArg} -v m -o \"{tempOutputDir}\" -nologo -p:CreatePackagePerPlatform=false{extraArgs}";
+            string cmd = $"build \"{Config.csProj}\"{targetFrameworkArg} -v m -o \"{tempOutputDir}\" -nologo -p:CopyLocalLockFileAssemblies=true -p:CreatePackagePerPlatform=false{extraArgs}";
             if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
             {
                 p.StartInfo.FileName = "cmd.exe";

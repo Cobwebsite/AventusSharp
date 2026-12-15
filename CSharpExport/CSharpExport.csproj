@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <PackageId>AventusSharp.CSharpExport</PackageId>
-    <Version>0.0.34</Version>
+    <Version>0.0.36</Version>
     <Authors>Cobwebsite</Authors>
     <Company>ch.cobwebsite</Company>
     <Copyright>Copyright © 2024 Cobwebsite</Copyright>

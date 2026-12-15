@@ -55,6 +55,21 @@ function run(command, args) {
 const artifactsDirectory = join(repositoryRoot, "artifacts", "packages");
 
 try {
+   for (const [, relativeProject] of packages) {
+    const project = join(repositoryRoot, relativeProject);
+    const content = readFileSync(project, "utf8");
+    if (!/<Version>[^<]+<\/Version>/.test(content)) {
+      throw new Error(`No <Version> element found in ${relativeProject}`);
+    }
+    originals.set(project, content);
+    if (!dryRun) {
+      writeFileSync(
+        project,
+        content.replace(/<Version>[^<]+<\/Version>/, `<Version>${version}</Version>`),
+        "utf8"
+      );
+    }
+  }
   if (!dryRun) {
     mkdirSync(artifactsDirectory, { recursive: true });
   }
@@ -102,6 +117,11 @@ try {
 
   rl.close();
 } catch (error) {
+  if (!dryRun) {
+    for (const [project, content] of originals) {
+      writeFileSync(project, content, "utf8");
+    }
+  }
   console.error(error instanceof Error ? error.message : error);
   process.exit(1);
 }

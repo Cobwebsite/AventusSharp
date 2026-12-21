@@ -17,6 +17,7 @@ namespace AventusSharp.Tools
                 typeof(Enum),
                 typeof(Decimal),
                 typeof(String),
+                typeof(Guid),
                 typeof(Boolean),
                 typeof(Byte),
                 typeof(SByte),

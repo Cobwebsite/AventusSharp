@@ -1,7 +1,5 @@
 namespace Data {
-    export abstract class Storable extends Aventus.Data implements Aventus.IData {
-        public Id: number = 0;
-        
+    export abstract class StorableBase extends Aventus.Data implements Aventus.IData {
 
         /**
          * @inerhit
@@ -30,7 +28,28 @@ namespace Data {
         }
     }
 
+    export abstract class Storable extends StorableBase implements Aventus.IData {
+        public Id: number = 0;
+    }
+
+    export abstract class StorableGuid extends StorableBase implements Aventus.IData {
+        public Id: string = "";
+
+        public override toJSON() {
+            const result = super.toJSON();
+            if (!this.Id) {
+                delete result.Id;
+            }
+            return result;
+        }
+    }
+
     export abstract class StorableTimestamp extends Storable implements Aventus.IData {
+        public CreatedDate: Aventus.DateTime = Aventus.DateTime.utcNow;
+        public UpdatedDate: Aventus.DateTime = Aventus.DateTime.utcNow;
+    }
+
+    export abstract class StorableTimestampGuid extends StorableGuid implements Aventus.IData {
         public CreatedDate: Aventus.DateTime = Aventus.DateTime.utcNow;
         public UpdatedDate: Aventus.DateTime = Aventus.DateTime.utcNow;
     }

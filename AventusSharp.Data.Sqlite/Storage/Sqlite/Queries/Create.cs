@@ -1,4 +1,4 @@
-using System.Collections.Generic;
+﻿using System.Collections.Generic;
 using AventusSharp.Data.Manager.DB;
 using AventusSharp.Data.Manager.DB.Builders;
 using AventusSharp.Data.Storage.Default;
@@ -8,7 +8,7 @@ namespace AventusSharp.Data.Storage.Sqlite.Queries;
 
 internal class Create
 {
-    public static DatabaseCreateBuilderInfo PrepareSQL<X>(DatabaseCreateBuilder<X> createBuilder) where X : IStorable
+    public static DatabaseCreateBuilderInfo PrepareSQL<X>(DatabaseCreateBuilder<X> createBuilder) where X : IStorableEntity
     {
         var storage = createBuilder.Storage;
         DatabaseCreateBuilderInfo result = new();
@@ -18,7 +18,7 @@ internal class Create
             List<ParamsInfo> paramsInfos = new();
             List<string> columns = new();
             List<string> values = new();
-            bool hasPrimaryResult = tableInfo.Parent == null;
+            bool hasPrimaryResult = tableInfo.Parent == null && tableInfo.Primary?.IsAutoIncrement == true;
             ParamsInfo? primaryToSet = null;
             List<DatabaseCreateBuilderInfoQuery> createAfter = new List<DatabaseCreateBuilderInfoQuery>();
             foreach (TableMemberInfoSql member in tableInfo.Members)
@@ -46,7 +46,7 @@ internal class Create
                         TypeLvl0 = tableInfo.Type,
                         MembersList = new List<TableMemberInfoSql>() { member }
                     };
-                    if (!hasPrimaryResult && member.IsPrimary)
+                    if (tableInfo.Parent != null && member.IsPrimary)
                     {
                         primaryToSet = paramsInfo;
                     }
@@ -89,7 +89,10 @@ internal class Create
 
             }
 
-            string sql = $"INSERT INTO {storage.QuoteIdentifier(tableInfo.SqlTableName)} ({string.Join(",", columns)}) VALUES ({string.Join(",", values)});";
+            string tableName = storage.QuoteIdentifier(tableInfo.SqlTableName);
+            string sql = columns.Count == 0
+                ? $"INSERT INTO {tableName} DEFAULT VALUES;"
+                : $"INSERT INTO {tableName} ({string.Join(",", columns)}) VALUES ({string.Join(",", values)});";
 
             if (hasPrimaryResult)
             {

@@ -37,6 +37,41 @@ public sealed class MigrationGeneratorTests
     }
 
     [Test]
+    public void Generate_preserves_uuid_primary_and_reference_keys()
+    {
+        var key = Field("Products.Id", "Id", "varchar(255)", primary: true);
+        key.KeyType = "Guid";
+        var products = Table("Products", key);
+        var orders = Table("Orders",
+            Field("Orders.Id", "Id", "integer", primary: true),
+            Field("Orders.Product", "Product", "varchar(255)"));
+        var diagram = new DiagramObject("migration", "sqlite")
+        {
+            Tables = [orders, products],
+            Relationships =
+            [
+                new DiagramRelationship
+                {
+                    Name = "order_product",
+                    SourceTableId = orders.Id,
+                    SourceFieldId = "Orders.Product",
+                    TargetTableId = products.Id,
+                    TargetFieldId = "Products.Id"
+                }
+            ]
+        };
+
+        var code = MigrationGenerator.Generate(diagram, "0003_guid", "GuidMigration");
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(code, Does.Contain("AddPrimary<Guid>(\"Id\")"));
+            Assert.That(code, Does.Contain("AddPrimary(\"Id\")"));
+            Assert.That(code, Does.Contain("AddRef<Products, Guid>(\"Product\")"));
+        });
+    }
+
+    [Test]
     public void Generate_orders_referenced_tables_before_dependants()
     {
         var rooms = Table("Rooms", Field("Rooms.Id", "Id", "integer", primary: true));

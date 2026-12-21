@@ -275,7 +275,9 @@ namespace AventusSharp.WebSocket
                                 string value = match.Groups[parameter.positionUrl + 1].Value;
                                 try
                                 {
-                                    param[parameter.positionCSharp] = Convert.ChangeType(value, parameter.type);
+                                    param[parameter.positionCSharp] = parameter.type == typeof(Guid) && Guid.TryParseExact(value, "D", out Guid guid)
+                                        ? guid
+                                        : Convert.ChangeType(value, parameter.type);
                                 }
                                 catch (Exception)
                                 {

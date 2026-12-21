@@ -16,7 +16,7 @@ public sealed class StorableHttpRoutingTests
     [OneTimeSetUp]
     public void RegisterRouter()
     {
-        var result = RouterMiddleware.Register([typeof(DeviceHttpRouter)]);
+        var result = RouterMiddleware.Register([typeof(DeviceHttpRouter), typeof(GuidDeviceHttpRouter)]);
         Assert.That(result.Success, Is.True,
             IntegrationEnvironment.ErrorMessages(result.Errors));
     }
@@ -29,6 +29,27 @@ public sealed class StorableHttpRoutingTests
             .RunWithError();
         Assert.That(result.Success, Is.True,
             IntegrationEnvironment.ErrorMessages(result.Errors));
+    }
+
+    [Test]
+    public async Task Guid_storable_router_preserves_uuid_keys_through_http_crud()
+    {
+        var create = await SendJson("POST", "/http-guid-device",
+            """{"item":{"Id":"00000000-0000-0000-0000-000000000000","Name":"created"}}""");
+        var created = JObject.Parse(ReadBody(create));
+        Guid id = Guid.Parse(created["Result"]!["Id"]!.Value<string>()!);
+        var get = await Send("GET", $"/http-guid-device/{id:D}");
+        var getMany = await SendJson("POST", "/http-guid-device/getbyids", $$"""{"ids":["{{id:D}}"]}""");
+        var update = await SendJson("PUT", $"/http-guid-device/{id:D}", """{"item":{"Name":"updated"}}""");
+        var delete = await Send("DELETE", $"/http-guid-device/{id:D}");
+        Assert.Multiple(() =>
+        {
+            Assert.That(id.Version, Is.EqualTo(7));
+            Assert.That(JObject.Parse(ReadBody(get))["Result"]!["Id"]!.Value<string>(), Is.EqualTo(id.ToString("D")));
+            Assert.That(JObject.Parse(ReadBody(getMany))["Result"]![0]!["Id"]!.Value<string>(), Is.EqualTo(id.ToString("D")));
+            Assert.That(JObject.Parse(ReadBody(update))["Result"]!["Name"]!.Value<string>(), Is.EqualTo("updated"));
+            Assert.That(JObject.Parse(ReadBody(delete))["Result"]!.Value<bool>(), Is.True);
+        });
     }
 
     [Test]
@@ -271,5 +292,10 @@ public sealed class StorableHttpRoutingTests
     public sealed class DeviceHttpRouter : StorableRouter<Device>
     {
         protected override string StorableName() => "http-device";
+    }
+
+    public sealed class GuidDeviceHttpRouter : StorableGuidRouter<GuidRouteDevice>
+    {
+        protected override string StorableName() => "http-guid-device";
     }
 }

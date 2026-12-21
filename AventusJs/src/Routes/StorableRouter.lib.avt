@@ -4,7 +4,7 @@ import { Resource } from './Response/Resource.lib.avt';
 
 namespace Routes {
 
-    export abstract class StorableRouter<T extends Aventus.IData, U extends Request | T = T, R extends Resource | T = T, S extends Resource | T = R> extends Aventus.HttpRoute {
+    export abstract class StorableRouter<T extends Aventus.IData, U extends Request | T = T, R extends Resource | T = T, S extends Resource | T = R, TKey extends number | string = number> extends Aventus.HttpRoute {
         @BindThis()
         public async GetAll(): Promise<ResultWithError<R[]>> {
             const request = new Aventus.HttpRequest(`${this.getPrefix()}/${this.StorableName()}`, Aventus.HttpMethod.GET);
@@ -29,14 +29,14 @@ namespace Routes {
         }
 
         @BindThis()
-        public async GetById(id: number): Promise<ResultWithError<S>> {
+        public async GetById(id: TKey): Promise<ResultWithError<S>> {
             const request = new Aventus.HttpRequest(`${this.getPrefix()}/${this.StorableName()}/${id}`, Aventus.HttpMethod.GET);
             type TypeResult = S;
             return await request.queryJSON<TypeResult>(this.router);
         }
 
         @BindThis()
-        public async GetByIds(body: { ids: number[]; }): Promise<ResultWithError<S[]>> {
+        public async GetByIds(body: { ids: TKey[]; }): Promise<ResultWithError<S[]>> {
             const request = new Aventus.HttpRequest(`${this.getPrefix()}/${this.StorableName()}/getbyids`, Aventus.HttpMethod.POST);
             request.setBody(body);
             type TypeResult = S[];
@@ -44,7 +44,7 @@ namespace Routes {
         }
 
         @BindThis()
-        public async Update(id: number, body: { item: U; }): Promise<ResultWithError<S>> {
+        public async Update(id: TKey, body: { item: U; }): Promise<ResultWithError<S>> {
             const request = new Aventus.HttpRequest(`${this.getPrefix()}/${this.StorableName()}/${id}`, Aventus.HttpMethod.PUT);
             request.setBody(body);
             type TypeResult = S;
@@ -60,14 +60,14 @@ namespace Routes {
         }
 
         @BindThis()
-        public async Delete(id: number): Promise<ResultWithError<boolean>> {
+        public async Delete(id: TKey): Promise<ResultWithError<boolean>> {
             const request = new Aventus.HttpRequest(`${this.getPrefix()}/${this.StorableName()}/${id}`, Aventus.HttpMethod.DELETE);
             type TypeResult = boolean;
             return await request.queryJSON<TypeResult>(this.router);
         }
 
         @BindThis()
-        public async DeleteMany(body: { ids: number[]; }): Promise<ResultWithError<boolean>> {
+        public async DeleteMany(body: { ids: TKey[]; }): Promise<ResultWithError<boolean>> {
             const request = new Aventus.HttpRequest(`${this.getPrefix()}/${this.StorableName()}s`, Aventus.HttpMethod.DELETE);
             request.setBody(body);
             type TypeResult = boolean;
@@ -75,6 +75,9 @@ namespace Routes {
         }
 
         public abstract StorableName(): string;
+    }
+
+    export abstract class StorableGuidRouter<T extends Aventus.IData, U extends Request | T = T, R extends Resource | T = T, S extends Resource | T = R> extends StorableRouter<T, U, R, S, string> {
     }
 
 }

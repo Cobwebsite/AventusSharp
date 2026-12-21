@@ -17,7 +17,7 @@ public interface IMigrationModel
     internal Task<VoidWithError> Run();
     internal ResultWithError<IMigrationProvider> GetProvider();
 }
-public class MigrationModel<T> : IMigrationModel where T : IStorable
+public class MigrationModel<T> : IMigrationModel where T : IStorableEntity
 {
     private MigrationModelAction? _modelAction;
     internal MigrationModelAction? ModelAction
@@ -162,6 +162,15 @@ public class MigrationModel<T> : IMigrationModel where T : IStorable
         return AddProperty<int>(name, new()
         {
             AutoIncrement = true,
+            Primary = true,
+        });
+    }
+
+    public MigrationProperty<T, U> AddPrimary<U>(string name)
+    {
+        return AddProperty<U>(name, new()
+        {
+            AutoIncrement = typeof(U) == typeof(int),
             Primary = true,
         });
     }

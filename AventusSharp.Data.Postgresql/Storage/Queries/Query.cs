@@ -10,7 +10,7 @@ namespace AventusSharp.Data.Storage.Postgresql.Queries;
 
 public class Query
 {
-    public static DatabaseQueryBuilderInfo PrepareSQL<X>(DatabaseQueryBuilder<X> queryBuilder, PostgreSqlStorage storage) where X : IStorable
+    public static DatabaseQueryBuilderInfo PrepareSQL<X>(DatabaseQueryBuilder<X> queryBuilder, PostgreSqlStorage storage) where X : IStorableEntity
     {
         DatabaseBuilderInfo mainInfo = queryBuilder.InfoByPath[""];
         List<string> fields = new();

@@ -905,7 +905,7 @@ namespace CSharpToTypescript.Container
                     {
                         parametersUrlAndType.Add(value, "number");
                     }
-                    else if (@params[value].ParameterType == typeof(string))
+                    else if (@params[value].ParameterType == typeof(string) || @params[value].ParameterType == typeof(Guid))
                     {
                         parametersUrlAndType.Add(value, "string");
                     }

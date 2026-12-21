@@ -9,11 +9,11 @@ namespace AventusSharp.Data.Storage.Mssql.Queries;
 
 internal class Delete
 {
-    public static void LoadMembers<X>(DatabaseDeleteBuilder<X> deleteBuilder, TableInfo table) where X : IStorable
+    public static void LoadMembers<X>(DatabaseDeleteBuilder<X> deleteBuilder, TableInfo table) where X : IStorableEntity
     {
 
     }
-    public static DatabaseDeleteBuilderInfo PrepareSQL<X>(DatabaseDeleteBuilder<X> deleteBuilder, MsSqlStorage storage) where X : IStorable
+    public static DatabaseDeleteBuilderInfo PrepareSQL<X>(DatabaseDeleteBuilder<X> deleteBuilder, MsSqlStorage storage) where X : IStorableEntity
     {
         DatabaseDeleteBuilderInfo result = new DatabaseDeleteBuilderInfo("");
         DatabaseBuilderInfo mainInfo = deleteBuilder.InfoByPath[""];
@@ -33,7 +33,7 @@ internal class Delete
                                 multiple.TableIntermediateKey1 ?? "", 
                                 // the value will be set inside the DefaultDBStorage
                                 new ParamsInfo() {
-                                    DbType = DbType.Int32,
+                                    DbType = memberInfo.TableInfo.Primary?.QueryDbType ?? DbType.Int32,
                                     FctMethodCall = WhereGroupFctEnum.ListContains,
                                     Name = key,
                                 }

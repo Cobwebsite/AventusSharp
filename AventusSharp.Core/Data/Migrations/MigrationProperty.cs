@@ -42,7 +42,7 @@ public interface IMigrationProperty
     public bool HasDefinitionChanges { get; }
      public MigrationPropertyAction? PropertyAction { get; }
 }
-public class MigrationProperty<T, U> : IMigrationProperty where T : IStorable
+public class MigrationProperty<T, U> : IMigrationProperty where T : IStorableEntity
 {
     public string Name { get; private set; }
     public string? OldName { get; private set; }
@@ -116,9 +116,14 @@ public class MigrationProperty<T, U> : IMigrationProperty where T : IStorable
     {
         return Table.AddProperty(name, options);
     }
-    public MigrationProperty<T, int> AddPrimary<X>(string name)
+    public MigrationProperty<T, int> AddPrimary(string name)
     {
         return Table.AddPrimary(name);
+    }
+
+    public MigrationProperty<T, X> AddPrimary<X>(string name)
+    {
+        return Table.AddPrimary<X>(name);
     }
 
     public MigrationModel<T> AddTimestamp()

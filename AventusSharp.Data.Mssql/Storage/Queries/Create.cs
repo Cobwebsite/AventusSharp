@@ -1,4 +1,4 @@
-using System.Collections.Generic;
+﻿using System.Collections.Generic;
 using AventusSharp.Data.Manager.DB;
 using AventusSharp.Data.Manager.DB.Builders;
 using AventusSharp.Data.Storage.Default;
@@ -9,7 +9,7 @@ namespace AventusSharp.Data.Storage.Mssql.Queries;
 
 internal class Create
 {
-    public static DatabaseCreateBuilderInfo PrepareSQL<X>(DatabaseCreateBuilder<X> createBuilder) where X : IStorable
+    public static DatabaseCreateBuilderInfo PrepareSQL<X>(DatabaseCreateBuilder<X> createBuilder) where X : IStorableEntity
     {
         var storage = createBuilder.Storage;
         DatabaseCreateBuilderInfo result = new();
@@ -19,7 +19,7 @@ internal class Create
             List<ParamsInfo> paramsInfos = new();
             List<string> columns = new();
             List<string> values = new();
-            bool hasPrimaryResult = tableInfo.Parent == null;
+            bool hasPrimaryResult = tableInfo.Parent == null && tableInfo.Primary?.IsAutoIncrement == true;
             ParamsInfo? primaryToSet = null;
             List<DatabaseCreateBuilderInfoQuery> createAfter = new List<DatabaseCreateBuilderInfoQuery>();
             foreach (TableMemberInfoSql member in tableInfo.Members)
@@ -47,7 +47,7 @@ internal class Create
                         TypeLvl0 = tableInfo.Type,
                         MembersList = new List<TableMemberInfoSql>() { member }
                     };
-                    if (!hasPrimaryResult && member.IsPrimary)
+                    if (tableInfo.Parent != null && member.IsPrimary)
                     {
                         primaryToSet = paramsInfo;
                     }

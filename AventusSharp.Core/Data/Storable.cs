@@ -18,11 +18,36 @@ namespace AventusSharp.Data
         public static readonly string Id = "Id";
         internal Dictionary<Type, IDBStorage> storageByClass = new();
     }
-    public interface IStorable
+    [NoExport]
+    public interface IStorableKey
+    {
+        object UntypedKey { get; }
+    }
+
+    [NoExport]
+    public interface IStorable<TKey> : IStorableKey where TKey : notnull
+    {
+        TKey Key { get; }
+
+        object IStorableKey.UntypedKey => Key;
+    }
+
+    [NoExport]
+    public interface IStorableEntity : IStorableKey
+    {
+        List<DataError> ValidateForStorage(StorableAction action);
+    }
+
+    [NoExport]
+    public interface IStorable : IStorable<int>, IStorableEntity
     {
         int Id { get; set; }
 
+        int IStorable<int>.Key => Id;
+
         public List<DataError> IsValid(StorableAction action);
+
+        List<DataError> IStorableEntity.ValidateForStorage(StorableAction action) => IsValid(action);
 
         Task<bool> Create();
         public Task<List<GenericError>> CreateWithError();

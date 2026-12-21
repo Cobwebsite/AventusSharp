@@ -55,7 +55,7 @@ namespace AventusSharp.Data.Manager.DB.Builders
     //        QuerySql = querySql;
     //    }
     //}
-    public class DatabaseUpdateBuilder<T> : DatabaseGenericBuilder<T>, ILambdaTranslatable, IUpdateBuilder<T> where T : IStorable
+    public class DatabaseUpdateBuilder<T> : DatabaseGenericBuilder<T>, ILambdaTranslatable, IUpdateBuilder<T> where T : IStorableEntity
     {
         public Dictionary<string, ParamsInfo> UpdateParamsInfo { get; set; } = new Dictionary<string, ParamsInfo>();
 
@@ -77,7 +77,10 @@ namespace AventusSharp.Data.Manager.DB.Builders
                 return selectionQuery;
             }
 
-            DatabaseQueryBuilder<T> query = new DatabaseQueryBuilder<T>(Storage, DM);
+            TableInfo table = InfoByPath[""].TableInfo;
+            DatabaseQueryBuilder<T> query = typeof(T) == table.Type
+                ? new DatabaseQueryBuilder<T>(table, Storage, DM)
+                : new DatabaseQueryBuilder<T>(Storage, DM);
             if (_noScope)
             {
                 query.WithoutScope();
@@ -130,49 +133,75 @@ namespace AventusSharp.Data.Manager.DB.Builders
                 if (selected == null)
                     return result;
 
-                List<int> ids = selected.Select(value => value.Id).Distinct().ToList();
-                if (ids.Count == 0)
+                List<object> selectedKeys = selected.Select(value => value.UntypedKey).Distinct().ToList();
+                if (selectedKeys.Count == 0)
                 {
                     result.Result = new List<T>();
                     return result;
                 }
-                Expression<Func<T, bool>> idPredicate = value => ids.Contains(value.Id);
-                Wheres = new LambdaTranslator<T>(this).Translate(idPredicate).Wheres;
+                Expression<Func<T, bool>>? predicate = result.Extract(() =>
+                    InfoByPath[""].TableInfo.CreateKeysPredicate<T>(selectedKeys));
+                if (predicate == null)
+                    return result;
+
+                Wheres = new LambdaTranslator<T>(this).Translate(predicate).Wheres;
                 Query = null;
             }
             else
             {
                 MergeScopeAndWhere();
             }
-            ResultWithError<List<int>> resultTemp = await Storage.UpdateFromBuilder(this, item);
-            if (resultTemp.Success && resultTemp.Result != null)
+            List<object>? keys = await result.ExtractAsync(() => Storage.UpdateKeysFromBuilder(this, item));
+            if (keys != null)
             {
-                ResultWithError<List<T>> resultQuery = await DM.GetByIdsWithError<T>(resultTemp.Result);
-                if (resultQuery.Success && resultQuery.Result != null)
+                List<T>? updated = await result.ExtractAsync(() => LoadUpdatedItems(keys));
+                if (updated != null)
                 {
                     // update data in cache
                     if (NeedUpdateField)
                     {
                         foreach (KeyValuePair<string, ParamsInfo> paramUpdated in UpdateParamsInfo)
                         {
-                            foreach (T resultItem in resultQuery.Result)
+                            foreach (T resultItem in updated)
                             {
                                 paramUpdated.Value.SetCurrentValueOnObject(resultItem);
                             }
                         }
                     }
-                    result.Result = resultQuery.Result;
+                    result.Result = updated;
                 }
-                else
-                {
-                    result.Errors.AddRange(resultQuery.Errors);
-                }
-            }
-            else
-            {
-                result.Errors.AddRange(resultTemp.Errors);
             }
             DM.PrintErrors(result);
+            return result;
+        }
+
+        private async Task<ResultWithError<List<T>>> LoadUpdatedItems(List<object> keys)
+        {
+            if (typeof(IStorable).IsAssignableFrom(typeof(T)) && keys.All(key => key is int))
+            {
+                return await DM.GetByIdsWithError<T>(keys.Cast<int>().ToList());
+            }
+
+            ResultWithError<List<T>> result = new();
+            if (keys.Count == 0)
+            {
+                result.Result = new List<T>();
+                return result;
+            }
+
+            TableInfo table = InfoByPath[""].TableInfo;
+            Expression<Func<T, bool>>? predicate = result.Extract(() => table.CreateKeysPredicate<T>(keys));
+            if (predicate != null)
+            {
+                DatabaseQueryBuilder<T> query = new(table, Storage, DM)
+                {
+                    UseCanonicalCache = NeedUpdateField
+                };
+                result.Result = await result.ExtractAsync(() => query
+                    .WithoutScope()
+                    .Where(predicate)
+                    .RunWithError());
+            }
             return result;
         }
 

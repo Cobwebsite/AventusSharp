@@ -8,7 +8,7 @@ namespace AventusSharp.Data.Storage.Mysql.Queries
 {
     public class Exist
     {
-        public static DatabaseExistBuilderInfo PrepareSQL<X>(DatabaseExistBuilder<X> queryBuilder, MySQLStorage storage) where X : IStorable
+        public static DatabaseExistBuilderInfo PrepareSQL<X>(DatabaseExistBuilder<X> queryBuilder, MySQLStorage storage) where X : IStorableEntity
         {
             DatabaseBuilderInfo mainInfo = queryBuilder.InfoByPath[""];
             List<string> fields = new() { "COUNT(*) as nb" };

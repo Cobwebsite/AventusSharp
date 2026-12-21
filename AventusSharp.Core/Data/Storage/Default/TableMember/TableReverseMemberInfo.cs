@@ -8,6 +8,7 @@ using System.Linq;
 using System.Reflection;
 using System.Data;
 using AventusSharp.Data.Manager;
+using AventusSharp.Data.Manager.DB;
 using System.Linq.Expressions;
 using System.Threading.Tasks;
 
@@ -33,6 +34,7 @@ namespace AventusSharp.Data.Storage.Default.TableMember
 
 
         public Func<List<int>, Task<ResultWithDataError<List<IStorable>>>>? reverseQueryBuilder;
+        private Func<List<object>, Task<ResultWithDataError<List<IStorableEntity>>>>? reverseKeyQueryBuilder;
         public TableMemberInfoSql? reverseMember;
         public Type? ReverseLinkType;
         public bool isSingle = false;
@@ -127,15 +129,43 @@ namespace AventusSharp.Data.Storage.Default.TableMember
         public async Task<ResultWithDataError<List<IStorable>>> ReverseQuery(List<int> ids)
         {
             ResultWithDataError<List<IStorable>> result = new();
+            if (reverseQueryBuilder != null)
+            {
+                return await reverseQueryBuilder(ids);
+            }
+            List<IStorableEntity>? items = await result.ExtractAsync<List<IStorableEntity>>(
+                async () => await ReverseQueryKeys(ids.Cast<object>().ToList()));
+            if (items != null)
+            {
+                result.Result = items.OfType<IStorable>().ToList();
+            }
+            return result;
+        }
+
+        internal async Task<ResultWithDataError<List<IStorableEntity>>> ReverseQueryKeys(List<object> keys)
+        {
+            ResultWithDataError<List<IStorableEntity>> result = new();
             try
             {
-                if (ids.Count == 0)
+                if (keys.Count == 0)
                 {
-                    result.Result = new List<IStorable>();
+                    result.Result = new List<IStorableEntity>();
                     return result;
                 }
 
-                if (reverseQueryBuilder == null)
+                if (reverseQueryBuilder != null && keys.All(key => key is int))
+                {
+                    List<IStorable>? legacyItems = await result.ExtractAsync<List<IStorable>>(
+                        async () => await reverseQueryBuilder(keys.Cast<int>().ToList()));
+                    if (legacyItems != null)
+                    {
+                        result.Result = legacyItems.Cast<IStorableEntity>()
+                            .GroupBy(item => item.UntypedKey).Select(group => group.Last()).ToList();
+                    }
+                    return result;
+                }
+
+                if (reverseKeyQueryBuilder == null)
                 {
                     if (ReverseLinkType == null || reverseMember == null)
                     {
@@ -154,20 +184,9 @@ namespace AventusSharp.Data.Storage.Default.TableMember
                         Expression temp = Expression.PropertyOrField(argParam, reverseMember.Name);
                         nameProperty = Expression.PropertyOrField(temp, Storable.Id);
                     }
-                    List<int> queryIds = new();
-                    Expression<Func<List<int>>> idsLambda = () => queryIds;
-
-                    Type? typeIfNullable = System.Nullable.GetUnderlyingType(nameProperty.Type);
-                    if (typeIfNullable != null)
-                    {
-                        nameProperty = Expression.Call(nameProperty, "GetValueOrDefault", Type.EmptyTypes);
-                    }
-
-                    Expression e1 = Expression.Call(
-                        idsLambda.Body,
-                        typeof(List<int>).GetMethod(nameof(List<>.Contains), [typeof(int)])!,
-                        nameProperty
-                    );
+                    Type keyType = nameProperty.Type;
+                    Expression keyList = DatabaseSubBuilder.CreateKeyListExpression(keyType);
+                    Expression e1 = Expression.Call(keyList, "Contains", Type.EmptyTypes, nameProperty);
                     LambdaExpression lambda = Expression.Lambda(e1, argParam);
 
                     IGenericDM dm = GenericDM.Get(ReverseLinkType);
@@ -197,12 +216,12 @@ namespace AventusSharp.Data.Storage.Default.TableMember
                         return result;
                     }
 
-                    reverseQueryBuilder = async delegate (List<int> queryIds)
+                    reverseKeyQueryBuilder = async delegate (List<object> queryKeys)
                     {
-                        ResultWithDataError<List<IStorable>> result = new();
+                        ResultWithDataError<List<IStorableEntity>> result = new();
                         IResultWithError? resultWithError = await _preparedQuery.New().SetVariables((define) =>
                         {
-                            define(nameof(queryIds), queryIds);
+                            define("Keys", DatabaseSubBuilder.CreateKeyList(keyType, queryKeys));
                         }).RunWithError();
                         if (resultWithError != null)
                         {
@@ -213,12 +232,12 @@ namespace AventusSharp.Data.Storage.Default.TableMember
                                     result.Errors.Add(dataError);
                                 }
                             }
-                            result.Result = new List<IStorable>();
+                            result.Result = new List<IStorableEntity>();
                             if (resultWithError.Result is IList list)
                             {
                                 foreach (object item in list)
                                 {
-                                    if (item is IStorable storable)
+                                    if (item is IStorableEntity storable)
                                     {
                                         result.Result.Add(storable);
                                     }
@@ -228,10 +247,10 @@ namespace AventusSharp.Data.Storage.Default.TableMember
                         return result;
                     };
                 }
-                result = await reverseQueryBuilder(ids.Distinct().ToList());
+                result = await reverseKeyQueryBuilder(keys.Distinct().ToList());
                 if (result.Result != null)
                 {
-                    result.Result = result.Result.GroupBy(item => item.Id).Select(group => group.Last()).ToList();
+                    result.Result = result.Result.GroupBy(item => item.UntypedKey).Select(group => group.Last()).ToList();
                 }
             }
             catch (Exception e)
@@ -243,21 +262,25 @@ namespace AventusSharp.Data.Storage.Default.TableMember
 
         public void SetReverseId(object o, int id)
         {
+            SetReverseKey(o, id);
+        }
+
+        internal void SetReverseKey(object o, object key)
+        {
             if (reverseMember == null)
             {
                 return;
             }
 
-            // check if int id or object
-            if (TableMemberInfoSql.IsTypeUsable(reverseMember.MemberType))
+            if (reverseMember is TableMemberInfoSql1N relation)
             {
-                IStorable el = TypeTools.CreateNewObj<IStorable>(reverseMember.MemberType);
-                el.Id = id;
+                object el = TypeTools.CreateNewObj(reverseMember.MemberType);
+                relation.TableLinked?.Primary?.SetValue(el, key);
                 reverseMember.SetValue(o, el);
             }
             else
             {
-                reverseMember.SetValue(o, id);
+                reverseMember.SetValue(o, key);
             }
         }
 

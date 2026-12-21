@@ -15,6 +15,28 @@ namespace AventusSharp.Data.Manager.DB;
 
 public abstract class DatabaseSubBuilder
 {
+    private sealed class KeyParameters<TKey>
+    {
+        public List<TKey> Keys = new();
+    }
+
+    internal static Expression CreateKeyListExpression(Type type)
+    {
+        Type parametersType = typeof(KeyParameters<>).MakeGenericType(type);
+        object parameters = Activator.CreateInstance(parametersType)!;
+        return Expression.Field(Expression.Constant(parameters), nameof(KeyParameters<int>.Keys));
+    }
+
+    internal static IList CreateKeyList(Type type, IEnumerable<object> keys)
+    {
+        IList result = (IList)Activator.CreateInstance(typeof(List<>).MakeGenericType(type))!;
+        foreach (object key in keys)
+        {
+            result.Add(key);
+        }
+        return result;
+    }
+
     internal List<TableMemberInfoSql> ParentMembers { get; } = [];
     public static DatabaseSubBuilder Make(Type typeFrom, Type typeTo)
     {
@@ -49,7 +71,7 @@ public enum DatabaseSubBuilderKind
     ReverseLink,
     ExternalStorage
 }
-public class DatabaseSubBuilder<X, Y> : DatabaseSubBuilder where X : IStorable where Y : IStorable
+public class DatabaseSubBuilder<X, Y> : DatabaseSubBuilder where X : IStorableEntity where Y : IStorableEntity
 {
     public override void SetEvaluationMode(bool enabled)
     {
@@ -101,7 +123,7 @@ public class DatabaseSubBuilder<X, Y> : DatabaseSubBuilder where X : IStorable w
             foreach (object parent in parents)
             {
                 object? value = member.GetValue(parent);
-                if (value is IEnumerable collection && value is not IStorable)
+                if (value is IEnumerable collection && value is not IStorableEntity)
                 {
                     foreach (object child in collection)
                     {
@@ -135,7 +157,7 @@ public class DatabaseSubBuilder<X, Y> : DatabaseSubBuilder where X : IStorable w
     private QueryBuilderPrepared<Y>? ReverseLinkQuery;
     private DataMemberInfo? ReverseLinkMemberX;
     private DataMemberInfo? ReverseLinkReverseMember;
-    private bool ReverseLinkReverseMemberNullable;
+    private Type ReverseLinkKeyType = typeof(int);
     private async Task<VoidWithError> RunReverseLink(List<X> items)
     {
         VoidWithError result = new VoidWithError();
@@ -144,27 +166,19 @@ public class DatabaseSubBuilder<X, Y> : DatabaseSubBuilder where X : IStorable w
             result.Errors.Add(new DataError(DataErrorCode.ReverseLinkNotPrepared, AventusTranslations.Get(AventusMessageKeys.Data.ReverseLinkNotPrepared)));
             return result;
         }
-        Dictionary<int, List<X>> elements = new();
+        Dictionary<object, List<X>> elements = new();
         foreach (X item in items)
         {
-            if (!elements.ContainsKey(item.Id))
+            object key = item.UntypedKey;
+            if (!elements.ContainsKey(key))
             {
-                elements[item.Id] = new();
+                elements[key] = new();
             }
-            elements[item.Id].Add(item);
+            elements[key].Add(item);
         }
 
         var query = ReverseLinkQuery.New();
-        if (ReverseLinkReverseMemberNullable)
-        {
-            List<int?> ids = elements.Keys.Select(p => (int?)p).ToList();
-            query.Prepare(ids);
-        }
-        else
-        {
-            List<int> ids = elements.Keys.ToList();
-            query.Prepare(ids);
-        }
+        query.Prepare(CreateKeyList(ReverseLinkKeyType, elements.Keys));
 
         List<Y>? linkedElement = await result.ExtractAsync(query.RunWithError);
         if (linkedElement == null) return result;
@@ -184,15 +198,15 @@ public class DatabaseSubBuilder<X, Y> : DatabaseSubBuilder where X : IStorable w
         {
             object? reverseItem = reverseMember.GetValue(item);
             List<X> elementList = new();
-            if (reverseItem is int reverseId)
+            if (reverseItem is int or Guid or string)
             {
-                if (elements.ContainsKey(reverseId))
-                    elementList = elements[reverseId];
+                if (elements.ContainsKey(reverseItem))
+                    elementList = elements[reverseItem];
             }
-            else if (reverseItem is IStorable reverseItem2)
+            else if (reverseItem is IStorableEntity reverseEntity)
             {
-                if (elements.ContainsKey(reverseItem2.Id))
-                    elementList = elements[reverseItem2.Id];
+                if (elements.ContainsKey(reverseEntity.UntypedKey))
+                    elementList = elements[reverseEntity.UntypedKey];
             }
             foreach (X element in elementList)
             {
@@ -221,7 +235,7 @@ public class DatabaseSubBuilder<X, Y> : DatabaseSubBuilder where X : IStorable w
                         result.Errors.Add(new DataError(DataErrorCode.UnknownError, e));
                     }
                 }
-                if (reverseItem is IStorable)
+                if (reverseItem is IStorableEntity)
                     reverseMember.SetValue(item, element);
             }
         }
@@ -323,7 +337,6 @@ public class DatabaseSubBuilder<X, Y> : DatabaseSubBuilder where X : IStorable w
                 ReverseLinkReverseMember = reverseMember;
                 ParameterExpression argParam = Expression.Parameter(typeof(Y), "t");
                 Expression nameProperty;
-                ReverseLinkReverseMemberNullable = reverseMember.IsNullable;
                 if (TypeTools.IsPrimitiveType(reverseMember.Type))
                 {
                     nameProperty = Expression.PropertyOrField(argParam, reverseMember.Name);
@@ -332,21 +345,9 @@ public class DatabaseSubBuilder<X, Y> : DatabaseSubBuilder where X : IStorable w
                 {
                     Expression temp = Expression.PropertyOrField(argParam, reverseMember.Name);
                     nameProperty = Expression.PropertyOrField(temp, Storable.Id);
-                    ReverseLinkReverseMemberNullable = false;
                 }
-                Expression body;
-                if (ReverseLinkReverseMemberNullable)
-                {
-                    List<int?> ids = new List<int?>();
-                    Expression<Func<List<int?>>> idLambda = () => ids;
-                    body = idLambda.Body;
-                }
-                else
-                {
-                    List<int> ids = new List<int>();
-                    Expression<Func<List<int>>> idLambda = () => ids;
-                    body = idLambda.Body;
-                }
+                ReverseLinkKeyType = nameProperty.Type;
+                Expression body = CreateKeyListExpression(ReverseLinkKeyType);
 
                 Expression e1 = Expression.Call(body, "Contains", Type.EmptyTypes, nameProperty);
                 Expression<Func<Y, bool>> lambda = (Expression<Func<Y, bool>>)Expression.Lambda(e1, argParam);
@@ -476,6 +477,7 @@ public class DatabaseSubBuilder<X, Y> : DatabaseSubBuilder where X : IStorable w
     #region  External Link
     private QueryBuilderPrepared<Y>? ExternalStorageQuery;
     private DataMemberInfo? ExternalStorageMemberX;
+    private Type ExternalStorageKeyType = typeof(int);
     public async Task<VoidWithError> RunExternalStorage(List<X> items)
     {
         VoidWithError result = new VoidWithError();
@@ -485,48 +487,48 @@ public class DatabaseSubBuilder<X, Y> : DatabaseSubBuilder where X : IStorable w
             return result;
         }
 
-        HashSet<int> ids = new();
+        HashSet<object> keys = new();
         foreach (X item in items)
         {
             object? value = ExternalStorageMemberX.GetValue(item);
-            if (value is IStorable storable)
+            if (value is IStorableEntity storable)
             {
-                ids.Add(storable.Id);
+                keys.Add(storable.UntypedKey);
             }
             else if (value is IList list)
             {
                 foreach (object o in list)
                 {
-                    if (o is IStorable linked)
+                    if (o is IStorableEntity linked)
                     {
-                        ids.Add(linked.Id);
+                        keys.Add(linked.UntypedKey);
                     }
                 }
             }
         }
 
-        if (ids.Count > 0)
+        if (keys.Count > 0)
         {
             QueryBuilderPreparedInstance<Y> query = ExternalStorageQuery.New();
-            query.Prepare(ids.ToList());
+            query.Prepare(CreateKeyList(ExternalStorageKeyType, keys));
 
             List<Y>? resultTemp = await result.ExtractAsync(query.RunWithError);
             if (resultTemp == null) return result;
 
-            Dictionary<int, Y> linkedById = resultTemp.ToDictionary(linked => linked.Id);
+            Dictionary<object, Y> linkedById = resultTemp.ToDictionary(linked => linked.UntypedKey);
             foreach (X item in items)
             {
                 object? value = ExternalStorageMemberX.GetValue(item);
-                if (value is IStorable linked)
+                if (value is IStorableEntity linked)
                 {
-                    ExternalStorageMemberX.SetValue(item, linkedById.GetValueOrDefault(linked.Id));
+                    ExternalStorageMemberX.SetValue(item, linkedById.GetValueOrDefault(linked.UntypedKey));
                 }
                 else if (value is IList list)
                 {
                     List<Y> linkedItems = new();
                     foreach (object o in list)
                     {
-                        if (o is IStorable reference && linkedById.TryGetValue(reference.Id, out Y? loaded))
+                        if (o is IStorableEntity reference && linkedById.TryGetValue(reference.UntypedKey, out Y? loaded))
                         {
                             linkedItems.Add(loaded);
                         }
@@ -557,10 +559,8 @@ public class DatabaseSubBuilder<X, Y> : DatabaseSubBuilder where X : IStorable w
 
         ParameterExpression argParam = Expression.Parameter(typeof(Y), "t");
         Expression nameProperty = Expression.PropertyOrField(argParam, Storable.Id);
-        Expression body;
-        List<int> ids = new List<int>();
-        Expression<Func<List<int>>> idLambda = () => ids;
-        body = idLambda.Body;
+        ExternalStorageKeyType = nameProperty.Type;
+        Expression body = CreateKeyListExpression(ExternalStorageKeyType);
         Expression e1 = Expression.Call(body, "Contains", Type.EmptyTypes, nameProperty);
         Expression<Func<Y, bool>> lambda = (Expression<Func<Y, bool>>)Expression.Lambda(e1, argParam);
 

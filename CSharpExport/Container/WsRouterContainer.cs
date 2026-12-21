@@ -134,7 +134,10 @@ internal sealed class WsRouterContainer(INamedTypeSymbol type, ClassDeclarationS
         for (var current = type as INamedTypeSymbol; current != null; current = current.BaseType)
         {
             if (current.OriginalDefinition.ToDisplayString() == "AventusSharp.WebSocket.Event.WsEvent<T>")
-                return TypeName(current.TypeArguments[0]);
+            {
+                type = current.TypeArguments[0];
+                break;
+            }
         }
         if (type is INamedTypeSymbol named && named.ContainingNamespace.ToDisplayString() == "AventusSharp.Tools")
         {

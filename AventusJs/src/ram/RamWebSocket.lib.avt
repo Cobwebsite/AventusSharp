@@ -1,10 +1,10 @@
-import { Storable } from "../Storable.data.avt";
+import { StorableBase } from "../Storable.data.avt";
 import { RamCompletor } from "./RamCompletor.lib.avt";
 import type { Request as HttpRequest } from "../generated/Routes/Request/Request.lib.avt";
 import type { Resource } from "../Routes/Response/Resource.lib.avt";
 import type { StorableWsRouter, StorableWsRouter__Request, StorableWsRouter__Routes } from "../WebSocket/StorableWsRouter.lib.avt";
 import { ResultWithError, VoidWithError } from "../Tools/ResultWithError.lib.avt";
-import { Ram, RamError, RamErrorCode, uuidv4, type ExtractFromError, type KeysObject, type RamItem, type UriParamsValue } from "Aventus@Main:Aventus.package.avt";
+import { GenericRam, RamError, RamErrorCode, uuidv4, type ExtractFromError, type KeysObject, type RamItem, type UriParamsValue } from "Aventus@Main:Aventus.package.avt";
 
 namespace RAM {
     export type RamWebSocketListenOnStart = {
@@ -18,13 +18,14 @@ namespace RAM {
         DeleteMany: boolean,
     };
     export abstract class RamWebSocket<
-        Item extends Storable,
+        Item extends StorableBase,
         Request extends HttpRequest | Item = Item,
         ResourceSimple extends Resource | Item = Item,
-        ResourceDetails extends ResourceSimple = ResourceSimple
-    > extends Ram<Item, Request, ResourceSimple, ResourceDetails> {
+        ResourceDetails extends ResourceSimple = ResourceSimple,
+        TKey extends number | string = number
+    > extends GenericRam<TKey, Item, Request, ResourceSimple, ResourceDetails> {
         protected getAllDone: boolean = false;
-        private routes: StorableWsRouter<Item, Request, ResourceSimple, ResourceDetails>;
+        private routes: StorableWsRouter<Item, Request, ResourceSimple, ResourceDetails, StorableWsRouter__Routes<Item, Request, ResourceSimple, ResourceDetails, TKey>, TKey>;
         protected otherGetAllLocked: { [uid: string]: true; } = {};
         protected otherGetByIdLocked: { [uid: string]: true; } = {};
         protected otherCreateItemLocked: { [uid: string]: true; } = {};
@@ -35,7 +36,7 @@ namespace RAM {
         protected otherDeleteListLocked: { [uid: string]: true; } = {};
 
 
-        public abstract defineRoutes(): StorableWsRouter<Item, Request, ResourceSimple, ResourceDetails>;
+        public abstract defineRoutes(): StorableWsRouter<Item, Request, ResourceSimple, ResourceDetails, StorableWsRouter__Routes<Item, Request, ResourceSimple, ResourceDetails, TKey>, TKey>;
 
         protected constructor() {
             super();
@@ -163,7 +164,7 @@ namespace RAM {
 
             await this.addOrUpdateData(item);
         }
-        protected override async beforeGetById(id: number): Promise<VoidWithError> {
+        protected override async beforeGetById(id: TKey): Promise<VoidWithError> {
             const result = new VoidWithError();
             if(this.records.has(id)) {
                 return result;
@@ -177,9 +178,9 @@ namespace RAM {
             await result.runAsync(() => this.addOrUpdateData(item));
             return result;
         }
-        protected override async beforeGetByIds(ids: number[]): Promise<VoidWithError> {
+        protected override async beforeGetByIds(ids: TKey[]): Promise<VoidWithError> {
             const result = new VoidWithError();
-            let missingIds: number[] = [];
+            let missingIds: TKey[] = [];
             for(let id of ids) {
                 if(!this.records.has(id)) {
                     missingIds.push(id);
@@ -286,13 +287,14 @@ namespace RAM {
 
         //#region delete
         @BindThis()
-        protected otherDeleteItem(id: ExtractFromError<number>, params: UriParamsValue, uid?: string) {
+        protected otherDeleteItem(id: ExtractFromError<TKey>, params: UriParamsValue, uid?: string) {
             if(uid && this.otherDeleteItemLocked[uid]) return;
 
-            const resultTemp = this.deleteData(id);
+            const key = id as TKey;
+            const resultTemp = this.deleteData(key);
             if(resultTemp.success && resultTemp.result) {
                 this.publish('deleted', resultTemp.result);
-                this.recordsSubscribers.delete(id);
+                this.recordsSubscribers.delete(key);
             }
         }
         protected override async beforeDeleteItem(item: ResourceDetails, fromList: boolean): Promise<VoidWithError> {
@@ -312,7 +314,7 @@ namespace RAM {
         }
 
         @BindThis()
-        protected otherDeleteList(ids: number[], params: UriParamsValue, uid?: string) {
+        protected otherDeleteList(ids: TKey[], params: UriParamsValue, uid?: string) {
             if(uid && this.otherDeleteListLocked[uid]) return;
 
             for(let id of ids) {
@@ -328,7 +330,7 @@ namespace RAM {
             const result: VoidWithError = new VoidWithError();
             if(list.length == 0) return result;
 
-            const ids: number[] = [];
+            const ids: TKey[] = [];
             for(let item of list) {
                 const id = result.extract(() => this.getIdWithError(item));
                 if(id === undefined) return result;
@@ -345,7 +347,7 @@ namespace RAM {
         /**
         * Delete element inside Ram without firing delete event
         */
-        protected deleteData(id: number): ResultWithError<RamItem<ResourceDetails, Request>> {
+        protected deleteData(id: TKey): ResultWithError<RamItem<ResourceDetails, Request>> {
             const result = new ResultWithError<RamItem<ResourceDetails, Request>>();
             try {
                 if(this.records.has(id)) {

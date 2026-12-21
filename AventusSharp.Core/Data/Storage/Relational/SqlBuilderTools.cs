@@ -69,10 +69,13 @@ namespace AventusSharp.Data.Storage.Relational
                         string key1 = storage.QuoteIdentifier(contains.Link.TableIntermediateKey1);
                         string key2 = storage.QuoteIdentifier(contains.Link.TableIntermediateKey2);
                         string ownerKey = storage.QuoteIdentifier(member.TableInfo.Primary.SqlName);
+                        string linkedKey = contains.LinkedId is int id
+                            ? id.ToString(CultureInfo.InvariantCulture)
+                            : "'" + contains.LinkedId.ToString()?.Replace("'", "''") + "'";
                         subQuery += "EXISTS (SELECT 1 FROM " + table + " LC WHERE LC." + key1
                             + " = " + contains.OwnerAlias + "." + ownerKey
                             + " AND LC." + key2 + " = "
-                            + contains.LinkedId.ToString(CultureInfo.InvariantCulture) + ")";
+                            + linkedKey + ")";
                     }
                     else if (queryGroup is WhereGroupConstantNull nullConst)
                     {

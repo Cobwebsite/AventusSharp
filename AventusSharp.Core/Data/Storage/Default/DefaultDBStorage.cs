@@ -1,4 +1,4 @@
-using AventusSharp.Localization;
+﻿using AventusSharp.Localization;
 using AventusSharp.Chart;
 using AventusSharp.Data.Attributes;
 using AventusSharp.Data.Manager;
@@ -104,8 +104,8 @@ namespace AventusSharp.Data.Storage.Default
         private AsyncLocal<DbTransactionContext?> _transactionScope = new();
         private sealed class MaterializationScope
         {
-            public Dictionary<(Type Type, int Id), object> Instances { get; } = new();
-            public HashSet<(Type Type, int Id, string Path)> Expanded { get; } = new();
+            public Dictionary<(Type Type, object Key), object> Instances { get; } = new();
+            public HashSet<(Type Type, object Key, string Path)> Expanded { get; } = new();
             public int Depth { get; set; }
         }
         private readonly AsyncLocal<MaterializationScope?> _materializationScope = new();
@@ -860,14 +860,14 @@ namespace AventusSharp.Data.Storage.Default
         }
         protected abstract object? TransformValueForFct(ParamsInfo paramsInfo);
 
-        protected async Task<VoidWithError> PrepareGeneric(StorableAction action, string sql, Dictionary<ParamsInfo, QueryParameterType> parameters, IStorable? item, Func<DbCommand, List<Dictionary<string, object?>>, Task<VoidWithError>> run)
+        protected async Task<VoidWithError> PrepareGeneric(StorableAction action, string sql, Dictionary<ParamsInfo, QueryParameterType> parameters, IStorableEntity? item, Func<DbCommand, List<Dictionary<string, object?>>, Task<VoidWithError>> run)
         {
             VoidWithError result = new();
             List<GenericError> errors = new();
 
             if (item != null)
             {
-                errors.AddRange(item.IsValid(action));
+                errors.AddRange(item.ValidateForStorage(action));
             }
             if (errors.Count > 0)
             {
@@ -1001,7 +1001,7 @@ namespace AventusSharp.Data.Storage.Default
 
         }
 
-        protected async Task<ResultWithError<List<Dictionary<string, string?>>>> QueryGeneric(StorableAction action, string sql, Dictionary<ParamsInfo, QueryParameterType> parameters, IStorable? item = null)
+        protected async Task<ResultWithError<List<Dictionary<string, string?>>>> QueryGeneric(StorableAction action, string sql, Dictionary<ParamsInfo, QueryParameterType> parameters, IStorableEntity? item = null)
         {
             ResultWithError<List<Dictionary<string, string?>>> result = new ResultWithError<List<Dictionary<string, string?>>>();
             await result.RunAsync(() =>
@@ -1168,7 +1168,7 @@ namespace AventusSharp.Data.Storage.Default
         // }
 
 
-        protected async Task<VoidWithError> BulkQueryGeneric(StorableAction action, string sql, Dictionary<ParamsInfo, QueryParameterType> parameters, List<IStorable> items)
+        protected async Task<VoidWithError> BulkQueryGeneric(StorableAction action, string sql, Dictionary<ParamsInfo, QueryParameterType> parameters, List<IStorableEntity> items)
         {
             List<GenericError> errors = new();
 
@@ -1187,7 +1187,7 @@ namespace AventusSharp.Data.Storage.Default
             {
                 for (int i = 0; i < items.Count; i++)
                 {
-                    IStorable item = items[i];
+                    IStorableEntity item = items[i];
                     DbParameter parameter = GetDbParameter();
                     parameter.ParameterName = "@" + parameterInfo.Key.Name + "__" + i;
                     parameter.DbType = parameterInfo.Key.DbType;
@@ -1242,8 +1242,8 @@ namespace AventusSharp.Data.Storage.Default
         }
 
         #region Get
-        protected abstract DatabaseQueryBuilderInfo PrepareSQLForQuery<X>(DatabaseQueryBuilder<X> queryBuilder) where X : IStorable;
-        public async Task<ResultWithError<List<X>>> QueryFromBuilder<X>(DatabaseQueryBuilder<X> queryBuilder) where X : IStorable
+        protected abstract DatabaseQueryBuilderInfo PrepareSQLForQuery<X>(DatabaseQueryBuilder<X> queryBuilder) where X : IStorableEntity;
+        public async Task<ResultWithError<List<X>>> QueryFromBuilder<X>(DatabaseQueryBuilder<X> queryBuilder) where X : IStorableEntity
         {
             ResultWithError<List<X>> result = new();
             bool ownsMaterializationScope = _materializationScope.Value == null && queryBuilder.DM is IDatabaseDM manager && !manager.NeedLocalCache;
@@ -1307,7 +1307,9 @@ namespace AventusSharp.Data.Storage.Default
                         List<X> subqueryRoots = result.Result;
                         if (_materializationScope.Value is MaterializationScope scope)
                         {
-                            subqueryRoots = result.Result.Where(item => item.Id <= 0 || scope.Expanded.Add((item.GetType(), item.Id, subquery.Key))).ToList();
+                            subqueryRoots = result.Result.Where(item =>
+                                item.UntypedKey is int id && id <= 0
+                                || scope.Expanded.Add((item.GetType(), item.UntypedKey, subquery.Key))).ToList();
                         }
                         await result.RunAsync(() => subquery.Value.Run(subqueryRoots));
                     }
@@ -1354,7 +1356,7 @@ namespace AventusSharp.Data.Storage.Default
                     _materializationScope.Value = null;
             }
         }
-        public async Task<VoidWithError> QueryStreamFromBuilder<X>(DatabaseQueryBuilder<X> queryBuilder, Func<X, Task<VoidWithError>> action) where X : IStorable
+        public async Task<VoidWithError> QueryStreamFromBuilder<X>(DatabaseQueryBuilder<X> queryBuilder, Func<X, Task<VoidWithError>> action) where X : IStorableEntity
         {
 
             if (queryBuilder.info == null)
@@ -1423,13 +1425,11 @@ namespace AventusSharp.Data.Storage.Default
             }
 
             if (_materializationScope.Value is MaterializationScope scope
-                && rootTableInfo.Primary != null
-                && itemFields.TryGetValue(rootAlias + "*" + rootTableInfo.Primary.SqlName,
-                    out string? idText)
-                && int.TryParse(idText, out int materializedId)
-                && materializedId > 0)
+                && ReadTableKey(rootTableInfo, itemFields, rootAlias + "*") is object materializedKey
+                && (materializedKey is not int id || id > 0)
+                && (materializedKey is not Guid uuid || uuid != Guid.Empty))
             {
-                var key = (o.GetType(), materializedId);
+                var key = (o.GetType(), materializedKey);
                 if (scope.Instances.TryGetValue(key, out object? existing))
                 {
                     result.Result = existing;
@@ -1460,18 +1460,32 @@ namespace AventusSharp.Data.Storage.Default
                             {
                                 string idValue = itemFields[key] ?? string.Empty;
                                 IGenericDM? dm = memberInfo1N.TableLinked?.DM;
-                                if (dm is IDatabaseDM linkedManager && !ReferenceEquals(linkedManager.Storage, this))
+                                if (memberInfo1N.TableLinked?.Primary is not TableMemberInfoSql linkedPrimary
+                                    || ReadStorageKey(linkedPrimary, idValue) is not object linkedKey)
                                 {
-                                    memberInfo.SetValue(o, int.Parse(idValue));
+                                    result.Errors.Add(new DataError(DataErrorCode.UnknownError, AventusTranslations.Get(AventusMessageKeys.Data.UnexpectedStorageState)));
+                                }
+                                else if (dm is IDatabaseDM linkedManager && !ReferenceEquals(linkedManager.Storage, this))
+                                {
+                                    memberInfo.SetValue(o, linkedKey);
                                     hasValue = true;
                                 }
-                                else if (dm != null)
+                                else if (linkedKey is int intKey && dm != null)
                                 {
-                                    object? oTemp = await dm.GetById(int.Parse(idValue));
+                                    object? oTemp = await dm.GetById(intKey);
                                     if (oTemp != null)
                                         hasValue = true;
 
                                     memberInfo.SetValue(o, oTemp);
+                                }
+                                else if (dm is IKeyedLinkManager keyedManager)
+                                {
+                                    object? linked = await result.ExtractAsync(() => keyedManager.LoadLinkWithError(linkedKey));
+                                    if (linked != null)
+                                    {
+                                        memberInfo.SetValue(o, linked);
+                                        hasValue = true;
+                                    }
                                 }
 
                             }
@@ -1512,7 +1526,7 @@ namespace AventusSharp.Data.Storage.Default
                     {
                         if (itemFields[key] != null)
                             hasValue = true;
-                        tableMemberInfoSqlNM.ApplySqlValue(o, itemFields[key]);
+                        await result.RunAsync(() => tableMemberInfoSqlNM.ApplyKeysWithError(o, itemFields[key]));
                     }
                 }
             }
@@ -1526,7 +1540,45 @@ namespace AventusSharp.Data.Storage.Default
             result.Result = o;
             return result;
         }
-        public void LoadAllTableFieldsQuery<X>(TableInfo tableInfo, string alias, DatabaseBuilderInfo baseInfo, List<string> path, List<Type> types, DatabaseGenericBuilder<X> queryBuilder) where X : IStorable
+
+        private static object? ReadTableKey(TableInfo table, Dictionary<string, string?> row, string prefix = "")
+        {
+            if (table.CompositeKeyType is not Type composite)
+            {
+                return table.Primary is TableMemberInfoSql primary
+                    ? ReadStorageKey(primary, row.GetValueOrDefault(prefix + primary.SqlName))
+                    : null;
+            }
+            var members = table.KeyMembers;
+            object?[] values = members.Select(member =>
+                ReadStorageKey(member, row.GetValueOrDefault(prefix + member.SqlName))).ToArray();
+            return values.Length == 2 && values.All(value => value != null)
+                ? Activator.CreateInstance(composite, values)
+                : null;
+        }
+
+        private static object? ReadStorageKey(TableMemberInfoSql primary, string? value)
+        {
+            if (value == null)
+            {
+                return null;
+            }
+            if (primary.MemberType == typeof(int) && int.TryParse(value, out int id))
+            {
+                return id;
+            }
+            if (primary.MemberType == typeof(Guid) && Guid.TryParseExact(value, "D", out Guid uuid))
+            {
+                return uuid;
+            }
+            if (primary.MemberType == typeof(string))
+            {
+                return value;
+            }
+            return null;
+        }
+
+        public void LoadAllTableFieldsQuery<X>(TableInfo tableInfo, string alias, DatabaseBuilderInfo baseInfo, List<string> path, List<Type> types, DatabaseGenericBuilder<X> queryBuilder) where X : IStorableEntity
         {
             bool useShort = false;
             if (queryBuilder is DatabaseQueryBuilder<X> builder && builder.UseShortObject)
@@ -1622,8 +1674,8 @@ namespace AventusSharp.Data.Storage.Default
 
 
         #region Exist
-        protected abstract DatabaseExistBuilderInfo PrepareSQLForExist<X>(DatabaseExistBuilder<X> queryBuilder) where X : IStorable;
-        public async Task<ResultWithError<bool>> ExistFromBuilder<X>(DatabaseExistBuilder<X> queryBuilder) where X : IStorable
+        protected abstract DatabaseExistBuilderInfo PrepareSQLForExist<X>(DatabaseExistBuilder<X> queryBuilder) where X : IStorableEntity;
+        public async Task<ResultWithError<bool>> ExistFromBuilder<X>(DatabaseExistBuilder<X> queryBuilder) where X : IStorableEntity
         {
             ResultWithError<bool> result = new();
 
@@ -1795,10 +1847,10 @@ namespace AventusSharp.Data.Storage.Default
         #endregion
 
         #region Create
-        protected abstract DatabaseCreateBuilderInfo PrepareSQLForBulkCreate<X>(DatabaseCreateBuilder<X> createBuilder, int nbItems, bool withId) where X : IStorable;
+        protected abstract DatabaseCreateBuilderInfo PrepareSQLForBulkCreate<X>(DatabaseCreateBuilder<X> createBuilder, int nbItems, bool withId) where X : IStorableEntity;
         protected virtual int MaxBulkParameters => int.MaxValue;
 
-        public Task<VoidWithError> BulkCreateFromBuilder<X>(DatabaseCreateBuilder<X> createBuilder, List<X> items, BulkCreateOptions? options = null) where X : IStorable
+        public Task<VoidWithError> BulkCreateFromBuilder<X>(DatabaseCreateBuilder<X> createBuilder, List<X> items, BulkCreateOptions? options = null) where X : IStorableEntity
         {
             VoidWithError result = new();
             if (options == null)
@@ -1815,7 +1867,7 @@ namespace AventusSharp.Data.Storage.Default
             );
         }
 
-        private async Task<VoidWithError> BulkCreateItems<X>(DatabaseCreateBuilder<X> createBuilder, List<X> items, BulkCreateOptions options) where X : IStorable
+        private async Task<VoidWithError> BulkCreateItems<X>(DatabaseCreateBuilder<X> createBuilder, List<X> items, BulkCreateOptions options) where X : IStorableEntity
         {
             bool withId = options.WithId;
             VoidWithError result = new();
@@ -1856,12 +1908,6 @@ namespace AventusSharp.Data.Storage.Default
                 createBuilder.info = PrepareSQLForCreate(createBuilder);
                 foreach (X item in items)
                 {
-                    int originalId = item.Id;
-                    transactionScope?.OnRollback(() =>
-                    {
-                        item.Id = originalId;
-                        return Task.FromResult(new VoidWithError());
-                    });
                     await result.RunAsync(() => CreateFromBuilder(createBuilder, item));
                     if (!result.Success) return result;
                 }
@@ -1873,13 +1919,15 @@ namespace AventusSharp.Data.Storage.Default
                 List<X> buffer = items.GetRange(i, Math.Min(bufferSize, items.Count - i));
                 foreach (X item in buffer)
                 {
+                    if (item is IStorableGuid guidItem && guidItem.Id == Guid.Empty)
+                    {
+                        guidItem.Id = Guid.CreateVersion7();
+                    }
                     await result.RunAsync(() => CheckAutoCUDBeforeCreate(before, item));
                     if (!result.Success) return result;
                 }
-                List<DatabaseCreateBuilderInfoQuery> queries;
-                createBuilder.info = PrepareSQLForBulkCreate(createBuilder, buffer.Count, withId);
-
-                queries = createBuilder.info.Queries;
+                List<DatabaseCreateBuilderInfoQuery> queries =
+                    PrepareSQLForBulkCreate(createBuilder, buffer.Count, withId).Queries;
 
                 foreach (DatabaseCreateBuilderInfoQuery query in queries)
                 {
@@ -1891,7 +1939,7 @@ namespace AventusSharp.Data.Storage.Default
                         parametersCreate.Add(parameterInfo, QueryParameterType.GrabValue);
                     }
 
-                    List<IStorable> storables = buffer.Select(p => (IStorable)p).ToList();
+                    List<IStorableEntity> storables = buffer.Cast<IStorableEntity>().ToList();
                     VoidWithError createResult = await BulkQueryGeneric(StorableAction.Create, sql, parametersCreate, storables);
 
                     if (!createResult.Success)
@@ -1907,14 +1955,14 @@ namespace AventusSharp.Data.Storage.Default
                     {
                         await result.RunAsync(() => CreateBulkLinks(member, item));
                     }
-                    await result.RunAsync(() => CheckReverseLinkAfterCreate(reverse, item, item.Id));
+                    await result.RunAsync(() => CheckReverseLinkAfterCreate(reverse, item, item.UntypedKey));
                     if (!result.Success) return result;
                 }
             }
             return result;
         }
 
-        private async Task<VoidWithError> CreateBulkLinks(TableMemberInfoSql member, IStorable item)
+        private async Task<VoidWithError> CreateBulkLinks(TableMemberInfoSql member, IStorableEntity item)
         {
             VoidWithError result = new();
             var link = (ITableMemberInfoSqlLinkMultiple)member;
@@ -1922,11 +1970,11 @@ namespace AventusSharp.Data.Storage.Default
             IEnumerable? values = value as IEnumerable;
             if (value is IDictionary dictionary) values = dictionary.Values;
             if (values == null) return result;
-            List<int> ids = new();
+            List<object> ids = new();
             foreach (object? linked in values)
             {
-                if (linked is IStorable storable) ids.Add(storable.Id);
-                else if (linked is int id) ids.Add(id);
+                if (linked is IStorableEntity storable) ids.Add(storable.UntypedKey);
+                else if (linked is int or Guid or string) ids.Add(linked);
                 else
                 {
                     result.Errors.Add(new DataError(DataErrorCode.WrongType, AventusTranslations.Get(AventusMessageKeys.Data.ManyToManyItemType)));
@@ -1953,22 +2001,23 @@ namespace AventusSharp.Data.Storage.Default
                 {
                     DbParameter owner = GetDbParameter();
                     owner.ParameterName = "@owner_" + index;
-                    owner.DbType = DbType.Int32;
+                    owner.DbType = member.TableInfo.Primary?.QueryDbType ?? DbType.Int32;
                     command.Parameters.Add(owner);
-                    parameters[owner.ParameterName] = item.Id;
+                    parameters[owner.ParameterName] = member.TableInfo.Primary?.GetSqlValue(item) ?? item.UntypedKey;
                     DbParameter linked = GetDbParameter();
                     linked.ParameterName = "@linked_" + index;
                     linked.DbType = link.LinkFieldType;
                     command.Parameters.Add(linked);
-                    parameters[linked.ParameterName] = ids[offset + index];
+                    object linkedKey = ids[offset + index];
+                    parameters[linked.ParameterName] = linkedKey is Guid uuid ? uuid.ToString("D") : linkedKey;
                 }
                 await result.RunAsync(() => Execute(command, parameters));
                 if (!result.Success) return result;
             }
             return result;
         }
-        protected abstract DatabaseCreateBuilderInfo PrepareSQLForCreate<X>(DatabaseCreateBuilder<X> createBuilder) where X : IStorable;
-        public async Task<VoidWithError> CreateFromBuilder<X>(DatabaseCreateBuilder<X> createBuilder, X item) where X : IStorable
+        protected abstract DatabaseCreateBuilderInfo PrepareSQLForCreate<X>(DatabaseCreateBuilder<X> createBuilder) where X : IStorableEntity;
+        public async Task<VoidWithError> CreateFromBuilder<X>(DatabaseCreateBuilder<X> createBuilder, X item) where X : IStorableEntity
         {
             VoidWithError result = new();
             if (item == null)
@@ -1983,17 +2032,20 @@ namespace AventusSharp.Data.Storage.Default
             }
             queries = createBuilder.info.Queries;
 
+            if (item is IStorableGuid guidItem && guidItem.Id == Guid.Empty)
+            {
+                guidItem.Id = Guid.CreateVersion7();
+            }
 
             #region create
 
-            VoidWithError resultBefore = await CheckAutoCUDBeforeCreate(createBuilder.info.ToCheckBefore, item);
-            if (!resultBefore.Success)
+            await result.RunAsync(() => CheckAutoCUDBeforeCreate(createBuilder.info.ToCheckBefore, item));
+            if (!result.Success)
             {
-                result.Errors.AddRange(resultBefore.Errors);
                 return result;
             }
 
-            int id = 0;
+            object key = item.UntypedKey;
             foreach (DatabaseCreateBuilderInfoQuery query in queries)
             {
                 string sql = query.Sql;
@@ -2005,37 +2057,37 @@ namespace AventusSharp.Data.Storage.Default
                 }
                 if (!query.HasPrimaryResult && query.PrimaryToSet != null)
                 {
-                    query.PrimaryToSet.Value = id;
+                    query.PrimaryToSet.Value = key;
                     parametersCreate.Add(query.PrimaryToSet, QueryParameterType.Normal);
                 }
 
-                ResultWithError<List<Dictionary<string, string?>>> createResult = await QueryGeneric(StorableAction.Create, sql, parametersCreate, item);
-
-                if (!createResult.Success)
+                List<Dictionary<string, string?>>? rows = await result.ExtractAsync(() =>
+                    QueryGeneric(StorableAction.Create, sql, parametersCreate, item));
+                if (!result.Success)
                 {
-                    result.Errors.AddRange(createResult.Errors);
                     return result;
                 }
-                else if (query.HasPrimaryResult && createResult.Result != null)
+                if (query.HasPrimaryResult)
                 {
-                    id = int.Parse(createResult.Result[0][Storable.Id] ?? "0");
-                    item.Id = id;
+                    if (item is not IStorable generatedItem || rows == null || rows.Count != 1
+                        || !rows[0].TryGetValue(Storable.Id, out string? value)
+                        || !int.TryParse(value, out int id))
+                    {
+                        result.Errors.Add(new DataError(DataErrorCode.UnknownError, AventusTranslations.Get(AventusMessageKeys.Data.UnexpectedStorageState)));
+                        return result;
+                    }
+                    int originalId = generatedItem.Id;
+                    generatedItem.Id = id;
+                    key = id;
+                    transactionScope?.OnRollback(() =>
+                    {
+                        generatedItem.Id = originalId;
+                        return Task.FromResult(new VoidWithError());
+                    });
                 }
             }
 
-            if (result.Errors.Count == 0)
-            {
-                VoidWithError resultReverse = await CheckReverseLinkAfterCreate(createBuilder.info.ReverseMembers, item, id);
-                if (!resultReverse.Success)
-                {
-                    result.Errors.AddRange(resultReverse.Errors);
-                    return result;
-                }
-            }
-            else
-            {
-                item.Id = 0;
-            }
+            await result.RunAsync(() => CheckReverseLinkAfterCreate(createBuilder.info.ReverseMembers, item, key));
             #endregion
 
             return result;
@@ -2047,11 +2099,24 @@ namespace AventusSharp.Data.Storage.Default
         /// <param name="members"></param>
         /// <param name="item"></param>
         /// <returns></returns>
-        protected async Task<VoidWithError> CheckAutoCUDBeforeCreate<X>(List<TableMemberInfoSql> members, X item) where X : IStorable
+        protected async Task<VoidWithError> CheckAutoCUDBeforeCreate<X>(List<TableMemberInfoSql> members, X item) where X : IStorableEntity
         {
             VoidWithError result = new();
-            Func<IStorable, TableMemberInfoSql, Task<bool>> manageStorable = async (storableLink, member) =>
+            Func<IStorableEntity, TableMemberInfoSql, Task<bool>> manageStorable = async (linked, member) =>
             {
+                if (linked is not IStorable storableLink)
+                {
+                    IGenericDM? manager = result.Extract(() => GenericDM.GetWithError(linked.GetType()));
+                    if (manager is IKeyedLinkManager keyedManager)
+                    {
+                        await result.RunAsync(() => keyedManager.PersistLinkWithError(linked, member.IsAutoCreate, member.IsAutoUpdate));
+                    }
+                    else if (result.Success)
+                    {
+                        result.Errors.Add(new DataError(DataErrorCode.DMNotExist, AventusTranslations.Get(AventusMessageKeys.Data.ManagerNotFound, linked.GetType().Name)));
+                    }
+                    return result.Success;
+                }
                 if (storableLink.Id == 0 && member.IsAutoCreate)
                 {
                     List<GenericError> resultCreateTemp = await storableLink.CreateWithError();
@@ -2077,7 +2142,7 @@ namespace AventusSharp.Data.Storage.Default
                 if (member is ITableMemberInfoSqlLinkSingle)
                 {
                     object? o = member.GetValue(item);
-                    if (o is IStorable storableLink)
+                    if (o is IStorableEntity storableLink)
                     {
                         if (!await manageStorable(storableLink, member))
                         {
@@ -2092,7 +2157,7 @@ namespace AventusSharp.Data.Storage.Default
                     {
                         foreach (object itemLink in listLink)
                         {
-                            if (itemLink is IStorable storableLink)
+                            if (itemLink is IStorableEntity storableLink)
                             {
                                 if (!await manageStorable(storableLink, member))
                                 {
@@ -2105,7 +2170,7 @@ namespace AventusSharp.Data.Storage.Default
                     {
                         foreach (DictionaryEntry? itemLink in dicoLink)
                         {
-                            if (itemLink.Value.Value is IStorable storableLink)
+                            if (itemLink.Value.Value is IStorableEntity storableLink)
                             {
                                 if (!await manageStorable(storableLink, member))
                                 {
@@ -2125,16 +2190,34 @@ namespace AventusSharp.Data.Storage.Default
         /// <typeparam name="X"></typeparam>
         /// <param name="reverseMembers"></param>
         /// <param name="item"></param>
-        /// <param name="id"></param>
+        /// <param name="key"></param>
         /// <returns></returns>
-        protected async Task<VoidWithError> CheckReverseLinkAfterCreate<X>(List<TableReverseMemberInfo> reverseMembers, X item, int id) where X : IStorable
+        protected async Task<VoidWithError> CheckReverseLinkAfterCreate<X>(List<TableReverseMemberInfo> reverseMembers, X item, object key) where X : IStorableEntity
         {
             VoidWithError result = new();
-            Func<IStorable, TableReverseMemberInfo, Task<bool>> manageStorable = async (reverseStorable, member) =>
+            if (reverseMembers.Count == 0)
             {
+                return result;
+            }
+            Func<IStorableEntity, TableReverseMemberInfo, Task<bool>> manageStorable = async (reverseEntity, member) =>
+            {
+                if (reverseEntity is not IStorable reverseStorable)
+                {
+                    member.SetReverseKey(reverseEntity, key);
+                    IGenericDM? manager = result.Extract(() => GenericDM.GetWithError(reverseEntity.GetType()));
+                    if (manager is IKeyedLinkManager keyedManager)
+                    {
+                        await result.RunAsync(() => keyedManager.PersistLinkWithError(reverseEntity, member.IsAutoCreate, member.IsAutoUpdate));
+                    }
+                    else if (result.Success)
+                    {
+                        result.Errors.Add(new DataError(DataErrorCode.DMNotExist, AventusTranslations.Get(AventusMessageKeys.Data.ManagerNotFound, reverseEntity.GetType().Name)));
+                    }
+                    return result.Success;
+                }
                 if (reverseStorable.Id == 0 && member.IsAutoCreate)
                 {
-                    member.SetReverseId(reverseStorable, id);
+                    member.SetReverseKey(reverseStorable, key);
                     List<GenericError> resultCreateTemp = await reverseStorable.CreateWithError();
                     if (resultCreateTemp.Count != 0)
                     {
@@ -2144,7 +2227,7 @@ namespace AventusSharp.Data.Storage.Default
                 }
                 else if (member.IsAutoUpdate)
                 {
-                    member.SetReverseId(reverseStorable, id);
+                    member.SetReverseKey(reverseStorable, key);
                     List<GenericError> resultUpdateTemp = await reverseStorable.UpdateWithError();
                     if (resultUpdateTemp.Count != 0)
                     {
@@ -2161,7 +2244,7 @@ namespace AventusSharp.Data.Storage.Default
                 {
                     foreach (object reverseItem in reverseList)
                     {
-                        if (reverseItem is IStorable reverseStorable)
+                        if (reverseItem is IStorableEntity reverseStorable)
                         {
                             if (!await manageStorable(reverseStorable, reverseMember))
                             {
@@ -2170,7 +2253,7 @@ namespace AventusSharp.Data.Storage.Default
                         }
                     }
                 }
-                else if (reverseO is IStorable reverseStorable)
+                else if (reverseO is IStorableEntity reverseStorable)
                 {
                     if (!await manageStorable(reverseStorable, reverseMember))
                     {
@@ -2182,13 +2265,50 @@ namespace AventusSharp.Data.Storage.Default
         }
         #endregion
 
+        private static async Task<VoidWithError> PersistEntityWithError(IStorableEntity item, StorableAction action)
+        {
+            VoidWithError result = new();
+            if (item is IStorable legacy)
+            {
+                await result.RunAsync(() => action switch
+                {
+                    StorableAction.Create => legacy.CreateWithError(),
+                    StorableAction.Update => legacy.UpdateWithError(),
+                    _ => legacy.DeleteWithError()
+                });
+                return result;
+            }
+            IGenericDM? manager = result.Extract(() => GenericDM.GetWithError(item.GetType()));
+            if (manager != null)
+            {
+                await result.RunAsync(() => action switch
+                {
+                    StorableAction.Create => manager.CreateWithError(item),
+                    StorableAction.Update => manager.UpdateWithError(item),
+                    _ => manager.DeleteWithError(item)
+                });
+            }
+            return result;
+        }
+
         #region Update
-        protected abstract DatabaseUpdateBuilderInfo PrepareSQLForUpdate<X>(DatabaseUpdateBuilder<X> updateBuilder) where X : IStorable;
+        protected abstract DatabaseUpdateBuilderInfo PrepareSQLForUpdate<X>(DatabaseUpdateBuilder<X> updateBuilder) where X : IStorableEntity;
         public async Task<ResultWithError<List<int>>> UpdateFromBuilder<X>(DatabaseUpdateBuilder<X> updateBuilder, X item) where X : IStorable
         {
-            ResultWithError<List<int>> result = new()
+            ResultWithError<List<int>> result = new();
+            List<object>? keys = await result.ExtractAsync(() => UpdateKeysFromBuilder(updateBuilder, item));
+            if (keys != null)
             {
-                Result = new List<int>()
+                result.Result = keys.OfType<int>().ToList();
+            }
+            return result;
+        }
+
+        public async Task<ResultWithError<List<object>>> UpdateKeysFromBuilder<X>(DatabaseUpdateBuilder<X> updateBuilder, X item) where X : IStorableEntity
+        {
+            ResultWithError<List<object>> result = new()
+            {
+                Result = new List<object>()
             };
             if (item == null)
             {
@@ -2214,76 +2334,84 @@ namespace AventusSharp.Data.Storage.Default
             }
 
             #region query elements that will be updated
-            ResultWithError<List<Dictionary<string, string?>>> queryResult = await QueryGeneric(StorableAction.Read, updateInfo.QuerySql, parametersQuery);
-            List<int> list = new();
-            if (!queryResult.Success)
+            List<Dictionary<string, string?>>? rows = await result.ExtractAsync(() =>
+                QueryGeneric(StorableAction.Read, updateInfo.QuerySql, parametersQuery));
+            if (rows == null)
             {
-                result.Errors.AddRange(queryResult.Errors);
                 return result;
             }
-            else if (queryResult.Result != null)
+            TableInfo table = updateBuilder.InfoByPath[""].TableInfo;
+            if (table.Primary == null)
             {
-                foreach (Dictionary<string, string?> row in queryResult.Result)
+                result.Errors.Add(new DataError(DataErrorCode.MemberNotFound, AventusTranslations.Get(AventusMessageKeys.Data.NameNotFound, Storable.Id, table.Name)));
+                return result;
+            }
+            List<object> keys = new();
+            foreach (Dictionary<string, string?> row in rows)
+            {
+                if (ReadTableKey(table, row) is not object key)
                 {
-                    if (row.ContainsKey(Storable.Id))
-                    {
-                        list.Add(int.Parse(row[Storable.Id] ?? "0"));
-                    }
+                    result.Errors.Add(new DataError(DataErrorCode.UnknownError, AventusTranslations.Get(AventusMessageKeys.Data.UnexpectedStorageState)));
+                    return result;
                 }
+                keys.Add(key);
             }
 
             List<IStorable> storableToDeleted = new List<IStorable>();
-            await CheckAutoCUDBeforeUpdate(updateInfo.ToCheckBefore, item, list, updateBuilder.DM, storableToDeleted);
-
+            await result.RunAsync(() => CheckAutoCUDBeforeUpdate(updateInfo.ToCheckBefore, item, keys, table, updateBuilder.DM, storableToDeleted));
+            if (!result.Success)
+            {
+                return result;
+            }
             foreach (TableReverseMemberInfo reverseMember in updateInfo.ReverseMembers)
             {
-                Dictionary<int, IStorable> oldList = new Dictionary<int, IStorable>();
-                foreach (int id in list)
+                var previous = await reverseMember.ReverseQueryKeys(keys);
+                result.Errors.AddRange(previous.Errors);
+                if (!result.Success)
                 {
-                    ResultWithDataError<List<IStorable>> resultTemp = await reverseMember.ReverseQuery(id);
-                    if (resultTemp.Result != null)
-                    {
-                        foreach (IStorable itemTemp in resultTemp.Result)
-                        {
-                            if (!oldList.ContainsKey(itemTemp.Id))
-                            {
-                                oldList[itemTemp.Id] = itemTemp;
-                            }
-                        }
-                    }
+                    return result;
                 }
+                Dictionary<object, IStorableEntity> oldList = previous.Result?.ToDictionary(value => value.UntypedKey) ?? new();
 
                 object? currentListO = reverseMember.GetValue(item);
                 if (currentListO is IList currentList)
                 {
-                    foreach (IStorable itemTemp in currentList)
+                    foreach (IStorableEntity itemTemp in currentList.OfType<IStorableEntity>())
                     {
-                        if (itemTemp.Id == 0 && reverseMember.IsAutoCreate)
-                        {
-                            foreach (int id in list)
-                            {
-                                itemTemp.Id = 0;
-                                reverseMember.SetReverseId(itemTemp, id);
-                                await itemTemp.Create();
-                            }
-                        }
-                        else if (oldList.ContainsKey(itemTemp.Id))
+                        if (oldList.Remove(itemTemp.UntypedKey))
                         {
                             if (reverseMember.IsAutoUpdate)
                             {
-                                await itemTemp.Update();
+                                await result.RunAsync(() => PersistEntityWithError(itemTemp, StorableAction.Update));
                             }
-                            oldList.Remove(itemTemp.Id);
+                        }
+                        else if (reverseMember.IsAutoCreate && itemTemp is IStorable { Id: 0 } legacy)
+                        {
+                            foreach (object key in keys)
+                            {
+                                legacy.Id = 0;
+                                reverseMember.SetReverseKey(legacy, key);
+                                await result.RunAsync(() => PersistEntityWithError(legacy, StorableAction.Create));
+                            }
+                        }
+                        else if (reverseMember.IsAutoCreate && itemTemp is not IStorable && keys.Count == 1)
+                        {
+                            reverseMember.SetReverseKey(itemTemp, keys[0]);
+                            await result.RunAsync(() => PersistEntityWithError(itemTemp, StorableAction.Create));
                         }
                     }
                 }
 
                 if (reverseMember.IsAutoDelete)
                 {
-                    foreach (KeyValuePair<int, IStorable> missing in oldList)
+                    foreach (IStorableEntity missing in oldList.Values)
                     {
-                        await missing.Value.Delete();
+                        await result.RunAsync(() => PersistEntityWithError(missing, StorableAction.Delete));
                     }
+                }
+                if (!result.Success)
+                {
+                    return result;
                 }
             }
             #endregion
@@ -2311,7 +2439,7 @@ namespace AventusSharp.Data.Storage.Default
 
             }
             #endregion
-            result.Result = list;
+            result.Result = keys;
 
             foreach (IStorable storable in storableToDeleted)
             {
@@ -2325,7 +2453,7 @@ namespace AventusSharp.Data.Storage.Default
 
             return result;
         }
-        public void LoadAllTableFieldsUpdate<X>(TableInfo tableInfo, string alias, DatabaseBuilderInfo baseInfo) where X : IStorable
+        public void LoadAllTableFieldsUpdate<X>(TableInfo tableInfo, string alias, DatabaseBuilderInfo baseInfo) where X : IStorableEntity
         {
             foreach (TableMemberInfoSql member in tableInfo.Members)
             {
@@ -2345,18 +2473,24 @@ namespace AventusSharp.Data.Storage.Default
             }
         }
 
-        protected async Task<VoidWithError> CheckAutoCUDBeforeUpdate<X>(List<TableMemberInfoSql> members, X item, List<int> listIdUpdate, IGenericDM DM, List<IStorable> storableToDeleted) where X : IStorable
+        protected async Task<VoidWithError> CheckAutoCUDBeforeUpdate<X>(List<TableMemberInfoSql> members, X item, List<object> keys, TableInfo table, IGenericDM DM, List<IStorable> storableToDeleted) where X : IStorableEntity
         {
             VoidWithError result = new VoidWithError();
             if (members.Count == 0)
             {
                 return result;
             }
-            listIdUpdate = listIdUpdate.ToList();
-
-            // query all update link
-            DatabaseQueryBuilder<X> queryBuilder = new DatabaseQueryBuilder<X>(this, DM);
-            queryBuilder.Field(p => p.Id);
+            Expression<Func<X, bool>>? predicate = result.Extract(() => table.CreateKeysPredicate<X>(keys));
+            if (predicate == null)
+            {
+                return result;
+            }
+            DatabaseQueryBuilder<X> queryBuilder = new DatabaseQueryBuilder<X>(table, this, DM);
+            if (table.Primary != null)
+            {
+                ParameterExpression itemParameter = Expression.Parameter(typeof(X), "item");
+                queryBuilder.Field(Expression.Lambda(Expression.PropertyOrField(itemParameter, table.Primary.Name), itemParameter));
+            }
             foreach (TableMemberInfoSql member in members)
             {
                 if (member is ITableMemberInfoSqlLinkSingle)
@@ -2374,7 +2508,7 @@ namespace AventusSharp.Data.Storage.Default
                     queryBuilder.Field(lambda);
                 }
             }
-            queryBuilder.Where(p => listIdUpdate.Contains(p.Id));
+            queryBuilder.Where(predicate);
             ResultWithError<List<X>> resultTemp = await queryBuilder.RunWithError();
             if (!resultTemp.Success || resultTemp.Result == null)
             {
@@ -2415,7 +2549,7 @@ namespace AventusSharp.Data.Storage.Default
                 if (member is ITableMemberInfoSqlLinkSingle)
                 {
                     Dictionary<int, IStorable> oldValues = new Dictionary<int, IStorable>();
-                    foreach (IStorable itemTemp in resultTemp.Result)
+                    foreach (X itemTemp in resultTemp.Result)
                     {
                         object? valueTemp = member.GetValue(itemTemp);
                         if (valueTemp is IStorable storableTemp && !oldValues.ContainsKey(storableTemp.Id))
@@ -2445,7 +2579,7 @@ namespace AventusSharp.Data.Storage.Default
                 else if (member is ITableMemberInfoSqlLinkMultiple)
                 {
                     Dictionary<int, IStorable> oldValues = new Dictionary<int, IStorable>();
-                    foreach (IStorable itemTemp in resultTemp.Result)
+                    foreach (X itemTemp in resultTemp.Result)
                     {
                         object? o = member.GetValue(itemTemp);
                         if (o is IList listLinkOld)
@@ -2592,13 +2726,13 @@ namespace AventusSharp.Data.Storage.Default
         #endregion
 
         #region Delete
-        protected abstract DatabaseDeleteBuilderInfo PrepareSQLForDelete<X>(DatabaseDeleteBuilder<X> deleteBuilder) where X : IStorable;
-        public Task<VoidWithError> DeleteFromBuilder<X>(DatabaseDeleteBuilder<X> deleteBuilder, List<X> elementsToDelete) where X : IStorable
+        protected abstract DatabaseDeleteBuilderInfo PrepareSQLForDelete<X>(DatabaseDeleteBuilder<X> deleteBuilder) where X : IStorableEntity;
+        public Task<VoidWithError> DeleteFromBuilder<X>(DatabaseDeleteBuilder<X> deleteBuilder, List<X> elementsToDelete) where X : IStorableEntity
         {
             return RunInsideTransaction(() => DeleteFromBuilderInTransaction(deleteBuilder, elementsToDelete));
         }
 
-        private async Task<VoidWithError> DeleteFromBuilderInTransaction<X>(DatabaseDeleteBuilder<X> deleteBuilder, List<X> elementsToDelete) where X : IStorable
+        private async Task<VoidWithError> DeleteFromBuilderInTransaction<X>(DatabaseDeleteBuilder<X> deleteBuilder, List<X> elementsToDelete) where X : IStorableEntity
         {
             VoidWithError result = new();
             if (elementsToDelete.Count == 0) return result;
@@ -2608,14 +2742,14 @@ namespace AventusSharp.Data.Storage.Default
                 deleteBuilder.info = PrepareSQLForDelete(deleteBuilder);
             }
 
+            List<object> keys = elementsToDelete.Select(item => item.UntypedKey).ToList();
             // delete n-m
-            List<int> ids = elementsToDelete.Select(e => e.Id).ToList();
             foreach (KeyValuePair<string, Dictionary<string, ParamsInfo>> deleteNM in deleteBuilder.info.DeleteNM)
             {
                 Dictionary<ParamsInfo, QueryParameterType> parametersDeleteNM = new();
                 foreach (KeyValuePair<string, ParamsInfo> parameterInfo in deleteNM.Value)
                 {
-                    parameterInfo.Value.Value = ids;
+                    parameterInfo.Value.Value = keys.Select(key => key is Guid uuid ? uuid.ToString("D") : key).ToList();
                     parametersDeleteNM.Add(parameterInfo.Value, QueryParameterType.Normal);
                 }
                 List<Dictionary<string, string?>>? deleteResultNM = await result.ExtractAsync(() =>
@@ -2641,7 +2775,7 @@ namespace AventusSharp.Data.Storage.Default
                 }
                 if (!deleteDependent && !clearRelation) continue;
 
-                ResultWithDataError<List<IStorable>> resultTemp = await reverseMemberInfo.ReverseQuery(ids);
+                ResultWithDataError<List<IStorableEntity>> resultTemp = await reverseMemberInfo.ReverseQueryKeys(keys);
                 if (!resultTemp.Success)
                 {
                     result.Errors.AddRange(resultTemp.Errors);
@@ -2670,24 +2804,22 @@ namespace AventusSharp.Data.Storage.Default
                     return result;
                 }
 
-                foreach (IStorable item in resultTemp.Result)
+                foreach (IStorableEntity item in resultTemp.Result)
                 {
                     if (clearRelation)
                     {
                         inverse!.SetValue(item, null);
-                        List<GenericError> errorsTemp = await item.UpdateWithError();
-                        if (errorsTemp.Count > 0)
+                        await result.RunAsync(() => PersistEntityWithError(item, StorableAction.Update));
+                        if (!result.Success)
                         {
-                            result.Errors.AddRange(errorsTemp);
                             return result;
                         }
                     }
                     else
                     {
-                        List<GenericError> errorsTemp = await item.DeleteWithError();
-                        if (errorsTemp.Count > 0)
+                        await result.RunAsync(() => PersistEntityWithError(item, StorableAction.Delete));
+                        if (!result.Success)
                         {
-                            result.Errors.AddRange(errorsTemp);
                             return result;
                         }
                     }
@@ -2699,10 +2831,11 @@ namespace AventusSharp.Data.Storage.Default
             #region delete
 
             TableInfo deletedTable = deleteBuilder.InfoByPath[""].TableInfo;
-            Dictionary<TableInfo, HashSet<int>> idsByTable = new();
+            Dictionary<TableInfo, HashSet<object>> keysByTable = new();
             foreach (X item in elementsToDelete)
             {
-                TableInfo? table = GetTableInfo(item.GetType());
+                Type itemType = item.GetType();
+                TableInfo? table = itemType == deletedTable.Type ? deletedTable : GetTableInfo(itemType);
                 if (table == null)
                 {
                     result.Errors.Add(new DataError(
@@ -2715,11 +2848,11 @@ namespace AventusSharp.Data.Storage.Default
                 {
                     if (!table.IsForceInherit)
                     {
-                        if (!idsByTable.TryGetValue(table, out HashSet<int>? tableIds))
+                        if (!keysByTable.TryGetValue(table, out HashSet<object>? tableKeys))
                         {
-                            idsByTable[table] = tableIds = [];
+                            keysByTable[table] = tableKeys = [];
                         }
-                        tableIds.Add(item.Id);
+                        tableKeys.Add(item.UntypedKey);
                     }
                     table = table.Parent;
                 }
@@ -2734,21 +2867,64 @@ namespace AventusSharp.Data.Storage.Default
                 return count;
             }
 
-            var orderedIds = idsByTable.OrderByDescending(entry => depth(entry.Key));
-            foreach (KeyValuePair<TableInfo, HashSet<int>> entry in orderedIds)
+            var orderedKeys = keysByTable.OrderByDescending(entry => depth(entry.Key));
+            foreach (KeyValuePair<TableInfo, HashSet<object>> entry in orderedKeys)
             {
                 TableInfo table = entry.Key;
-                List<int> tableIds = entry.Value.ToList();
-                for (int offset = 0; offset < tableIds.Count; offset += 500)
+                if (table.CompositeKeyType != null)
                 {
-                    string selectedIds = string.Join(",", tableIds.Skip(offset).Take(500));
-                    string sql = $"DELETE FROM {QuoteIdentifier(table.SqlTableName)} WHERE {QuoteIdentifier(table.Primary!.SqlName)} IN ({selectedIds})";
-                    await result.RunAsync(() => Execute(sql));
+                    var members = table.KeyMembers;
+                    foreach (object[] batch in entry.Value.Chunk(Math.Min(500, MaxBulkParameters / members.Count)))
+                    {
+                        Dictionary<ParamsInfo, QueryParameterType> parameters = new();
+                        List<string> predicates = new();
+                        foreach (System.Runtime.CompilerServices.ITuple key in batch)
+                        {
+                            List<string> conditions = new();
+                            for (int i = 0; i < members.Count; i++)
+                            {
+                                var member = members[i];
+                                var parameter = new ParamsInfo
+                                {
+                                    Name = "key" + parameters.Count,
+                                    DbType = ((ITableMemberInfoSqlWritable)member).SqlType,
+                                    Value = member.TransformQueryValue(key[i])
+                                };
+                                parameters[parameter] = QueryParameterType.Normal;
+                                conditions.Add(QuoteIdentifier(member.SqlName) + " = @" + parameter.Name);
+                            }
+                            predicates.Add("(" + string.Join(" AND ", conditions) + ")");
+                        }
+                        string sql = $"DELETE FROM {QuoteIdentifier(table.SqlTableName)} WHERE {string.Join(" OR ", predicates)}";
+                        await result.RunAsync(() => QueryGeneric(StorableAction.Delete, sql, parameters));
+                        if (!result.Success) return result;
+                    }
+                    continue;
+                }
+                if (table.Primary is not TableMemberInfoSql primary || primary is not ITableMemberInfoSqlWritable writable)
+                {
+                    result.Errors.Add(new DataError(DataErrorCode.MemberNotFound, AventusTranslations.Get(AventusMessageKeys.Data.NameNotFound, Storable.Id, table.Name)));
+                    return result;
+                }
+                foreach (object[] batch in entry.Value.Chunk(Math.Min(500, MaxBulkParameters)))
+                {
+                    ParamsInfo parameter = new()
+                    {
+                        Name = "keys",
+                        DbType = writable.SqlType,
+                        Value = batch.Select(primary.TransformQueryValue).ToList()
+                    };
+                    Dictionary<ParamsInfo, QueryParameterType> parameters = new()
+                    {
+                        [parameter] = QueryParameterType.Normal
+                    };
+                    string sql = $"DELETE FROM {QuoteIdentifier(table.SqlTableName)} WHERE {QuoteIdentifier(primary.SqlName)} IN @keys";
+                    await result.RunAsync(() => QueryGeneric(StorableAction.Delete, sql, parameters));
                     if (!result.Success) return result;
                 }
             }
 
-            HashSet<int> deletedIds = elementsToDelete.Select(item => item.Id).ToHashSet();
+            HashSet<object> deletedKeys = keys.ToHashSet();
             HashSet<TableMemberInfoSql> synchronizedMembers = [];
             foreach (TableInfo table in allTableInfos.Values.Distinct())
             {
@@ -2760,7 +2936,7 @@ namespace AventusSharp.Data.Storage.Default
                         && ReferenceEquals(link.TableLinked, deletedTable)
                         && synchronizedMembers.Add(member))
                     {
-                        dependentManager.SynchronizeDeleteSetNull(member, deletedIds);
+                        dependentManager.SynchronizeDeleteSetNullKeys(member, deletedKeys);
                     }
                 }
             }
@@ -2768,33 +2944,28 @@ namespace AventusSharp.Data.Storage.Default
             #endregion
 
             // auto delete 1-n
-            HashSet<(Type Type, int Id)> autoDeleted = [];
+            HashSet<(Type Type, object Key)> autoDeleted = [];
             foreach (TableMemberInfoSql member in deletedTable.Members.Where(member => member.IsAutoDelete))
             {
                 foreach (X element in elementsToDelete)
                 {
                     object? linkedValue = member.GetValue(element);
-                    IEnumerable<IStorable> linkedItems = linkedValue switch
+                    IEnumerable<IStorableEntity> linkedItems = linkedValue switch
                     {
-                        IStorable storable => [storable],
-                        IEnumerable enumerable => enumerable.OfType<IStorable>(),
+                        IStorableEntity storable => [storable],
+                        IEnumerable enumerable => enumerable.OfType<IStorableEntity>(),
                         _ => []
                     };
 
-                    foreach (IStorable linkedItem in linkedItems)
+                    foreach (IStorableEntity linkedItem in linkedItems)
                     {
-                        if (linkedItem.Id == 0 || !autoDeleted.Add((linkedItem.GetType(), linkedItem.Id)))
+                        object key = linkedItem.UntypedKey;
+                        if (key is int id && id == 0 || key is Guid uuid && uuid == Guid.Empty
+                            || !autoDeleted.Add((linkedItem.GetType(), key)))
                         {
                             continue;
                         }
-                        await result.RunAsync(async () =>
-                        {
-                            VoidWithError deleteLinked = new()
-                            {
-                                Errors = await linkedItem.DeleteWithError()
-                            };
-                            return deleteLinked;
-                        });
+                        await result.RunAsync(() => PersistEntityWithError(linkedItem, StorableAction.Delete));
                     }
                 }
             }
@@ -2812,7 +2983,7 @@ namespace AventusSharp.Data.Storage.Default
 
         public virtual Task<ResultWithError<DbTransactionContext>> BeginMigrationTransaction() => BeginTransaction();
 
-        public async Task<VoidWithError> ApplyMigration<X>(IMigrationModel model) where X : notnull, IStorable
+        public async Task<VoidWithError> ApplyMigration<X>(IMigrationModel model) where X : notnull, IStorableEntity
         {
             VoidWithError result = new VoidWithError();
             async Task checkMember()
@@ -3451,6 +3622,9 @@ namespace AventusSharp.Data.Storage.Default
                         Name = typeTxt
                     },
                     PrimaryKey = member.IsPrimary,
+                    KeyType = member.IsPrimary
+                        ? member.MemberType == typeof(Guid) ? "Guid" : member.MemberType == typeof(string) ? "string" : null
+                        : null,
                     Unique = member.IsUnique,
                     Nullable = member.IsNullable,
                 };

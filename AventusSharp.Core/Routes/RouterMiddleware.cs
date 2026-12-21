@@ -362,6 +362,10 @@ namespace AventusSharp.Routes
                     {
                         urlPattern = urlPattern.Replace(match.Value, "([0-9]+)");
                     }
+                    else if (@params[value].type == typeof(Guid))
+                    {
+                        urlPattern = urlPattern.Replace(match.Value, "([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})");
+                    }
                     else if (@params[value].type == typeof(string))
                     {
                         urlPattern = urlPattern.Replace(match.Value, "([^/]+)");
@@ -518,7 +522,9 @@ namespace AventusSharp.Routes
                                         string value = match.Groups[parameter.positionUrl + 1].Value;
                                         try
                                         {
-                                            param[parameter.positionCSharp] = System.Convert.ChangeType(value, parameter.type);
+                                            param[parameter.positionCSharp] = parameter.type == typeof(Guid) && Guid.TryParseExact(value, "D", out Guid guid)
+                                                ? guid
+                                                : System.Convert.ChangeType(value, parameter.type);
                                         }
                                         catch (Exception)
                                         {

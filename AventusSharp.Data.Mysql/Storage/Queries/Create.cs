@@ -9,7 +9,7 @@ namespace AventusSharp.Data.Storage.Mysql.Queries
 
     internal class Create
     {
-        public static DatabaseCreateBuilderInfo PrepareSQL<X>(DatabaseCreateBuilder<X> createBuilder) where X : IStorable
+        public static DatabaseCreateBuilderInfo PrepareSQL<X>(DatabaseCreateBuilder<X> createBuilder) where X : IStorableEntity
         {
             var storage = createBuilder.Storage;
             DatabaseCreateBuilderInfo result = new();
@@ -19,7 +19,7 @@ namespace AventusSharp.Data.Storage.Mysql.Queries
                 List<ParamsInfo> paramsInfos = new();
                 List<string> columns = new();
                 List<string> values = new();
-                bool hasPrimaryResult = tableInfo.Parent == null;
+                bool hasPrimaryResult = tableInfo.Parent == null && tableInfo.Primary?.IsAutoIncrement == true;
                 ParamsInfo? primaryToSet = null;
                 List<DatabaseCreateBuilderInfoQuery> createAfter = new List<DatabaseCreateBuilderInfoQuery>();
                 foreach (TableMemberInfoSql member in tableInfo.Members)
@@ -47,7 +47,7 @@ namespace AventusSharp.Data.Storage.Mysql.Queries
                             TypeLvl0 = tableInfo.Type,
                             MembersList = new List<TableMemberInfoSql>() { member }
                         };
-                        if (!hasPrimaryResult && member.IsPrimary)
+                        if (tableInfo.Parent != null && member.IsPrimary)
                         {
                             primaryToSet = paramsInfo;
                         }

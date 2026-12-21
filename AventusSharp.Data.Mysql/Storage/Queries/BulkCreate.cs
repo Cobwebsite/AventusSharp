@@ -10,7 +10,7 @@ namespace AventusSharp.Data.Storage.Mysql.Queries
 
     internal class BulkCreate
     {
-        public static DatabaseCreateBuilderInfo PrepareSQL<X>(DatabaseCreateBuilder<X> createBuilder, int nbItems, bool withId) where X : IStorable
+        public static DatabaseCreateBuilderInfo PrepareSQL<X>(DatabaseCreateBuilder<X> createBuilder, int nbItems, bool withId) where X : IStorableEntity
         {
             var storage = createBuilder.Storage;
             DatabaseCreateBuilderInfo result = new();

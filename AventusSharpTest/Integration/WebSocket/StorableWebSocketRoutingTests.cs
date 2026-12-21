@@ -23,8 +23,8 @@ public sealed class StorableWebSocketRoutingTests
     public void RegisterRouter()
     {
         var result = WebSocketMiddleware.Register(
-            [typeof(DeviceWsEndPoint)],
-            [typeof(DeviceWsRouter)]);
+            [typeof(DeviceWsEndPoint), typeof(GuidDeviceWsEndPoint)],
+            [typeof(DeviceWsRouter), typeof(GuidDeviceWsRouter)]);
         Assert.That(result.Success, Is.True,
             IntegrationEnvironment.ErrorMessages(result.Errors));
     }
@@ -42,6 +42,44 @@ public sealed class StorableWebSocketRoutingTests
 
     [TearDown]
     public void ClearConnections() => Connections().Clear();
+
+    [Test]
+    public async Task Guid_storable_ws_router_preserves_uuid_keys_through_crud()
+    {
+        var endpoint = WebSocketMiddleware.GetAllRoutes().Keys.Single(value => value is GuidDeviceWsEndPoint);
+        var context = new DefaultHttpContext();
+        context.RequestServices = new ServiceCollection().BuildServiceProvider();
+        context.Features.Set<ISessionFeature>(new TestSessionFeature(new TestSession()));
+        var socket = new CapturingWebSocket();
+        var connection = new WebSocketConnection(context, socket, endpoint);
+        endpoint.TrackConnection(connection);
+        try
+        {
+            await endpoint.Route(connection, "/ws-guid-device/Create",
+                new WebSocketRouterBody("""{"request":{"Name":"created"}}"""), "create-guid");
+            Guid id = Guid.Parse(ReadData(socket)["Result"]!["Id"]!.Value<string>()!);
+            socket.ClearMessages();
+            await endpoint.Route(connection, $"/ws-guid-device/{id:D}",
+                new WebSocketRouterBody(null), "get-guid");
+            Assert.That(ReadData(socket)["Result"]!["Id"]!.Value<string>(), Is.EqualTo(id.ToString("D")));
+            socket.ClearMessages();
+            await endpoint.Route(connection, "/ws-guid-device/getbyids",
+                new WebSocketRouterBody($$"""{"ids":["{{id:D}}"]}"""), "get-many-guid");
+            Assert.That(ReadData(socket)["Result"]![0]!["Id"]!.Value<string>(), Is.EqualTo(id.ToString("D")));
+            socket.ClearMessages();
+            await endpoint.Route(connection, $"/ws-guid-device/{id:D}/Update",
+                new WebSocketRouterBody("""{"request":{"Name":"updated"}}"""), "update-guid");
+            Assert.That(ReadData(socket)["Result"]!["Name"]!.Value<string>(), Is.EqualTo("updated"));
+            socket.ClearMessages();
+            await endpoint.Route(connection, $"/ws-guid-device/{id:D}/Delete",
+                new WebSocketRouterBody(null), "delete-guid");
+            Assert.That(ReadData(socket)["Result"]!.Value<string>(), Is.EqualTo(id.ToString("D")));
+        }
+        finally
+        {
+            endpoint.connections.Clear();
+        }
+    }
 
     [Test]
     public void Storable_ws_router_registers_crud_and_bulk_routes()
@@ -335,6 +373,20 @@ public sealed class StorableWebSocketRoutingTests
             (IGenericDM<Device>)GenericDM.Get<Device>();
 
         protected override string StorableName() => "ws-device";
+    }
+
+    public sealed class GuidDeviceWsEndPoint : WsEndPoint
+    {
+        public override string DefinePath() => "/guid-device-ws";
+    }
+
+    [EndPoint<GuidDeviceWsEndPoint>]
+    public sealed class GuidDeviceWsRouter : StorableGuidWsRouter<GuidRouteDevice>
+    {
+        protected override IGenericDM<GuidRouteDevice>? GetDM() =>
+            (IGenericDM<GuidRouteDevice>)GenericDM.Get<GuidRouteDevice>();
+
+        protected override string StorableName() => "ws-guid-device";
     }
 
     private sealed class TestSessionFeature(ISession session)

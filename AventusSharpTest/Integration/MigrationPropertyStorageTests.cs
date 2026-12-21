@@ -1,4 +1,5 @@
 using AventusSharp.Data.Attributes;
+using AventusSharp.Data;
 using AventusSharp.Data.Migrations;
 using AventusSharp.Data.Storage.Default;
 using AventusSharpTest.Integration.Containers;
@@ -12,6 +13,60 @@ namespace AventusSharpTest.Integration;
 [NonParallelizable]
 public sealed class MigrationPropertyStorageTests
 {
+    [ManualInit]
+    [SqlName("migration_uuid_parent")]
+    private sealed class MigrationUuidParent : StorableGuid<MigrationUuidParent>
+    {
+    }
+
+    [ManualInit]
+    [SqlName("migration_uuid_child")]
+    private sealed class MigrationUuidChild : Storable<MigrationUuidChild>
+    {
+    }
+
+    [TestCase("SQLite")]
+    [TestCase("MySQL")]
+    [TestCase("PostgreSQL")]
+    [TestCase("SQLServer")]
+    public async Task Migration_creates_uuid_primary_and_foreign_keys(string kind)
+    {
+        var storage = GetStorage(kind);
+        string Q(string name) => storage.QuoteIdentifier(name);
+        foreach (string table in new[] { "migration_uuid_child", "migration_uuid_parent" })
+        {
+            var dropped = await storage.Execute($"DROP TABLE IF EXISTS {Q(table)}");
+            Assert.That(dropped.Success, Is.True, IntegrationEnvironment.ErrorMessages(dropped.Errors));
+        }
+
+        var parent = new MigrationModel<MigrationUuidParent> { ModelAction = MigrationModelAction.Create };
+        parent.AddPrimary<Guid>("Id");
+        var child = new MigrationModel<MigrationUuidChild> { ModelAction = MigrationModelAction.Create };
+        child.AddPrimary("Id").AddRef<MigrationUuidParent, Guid>("Parent");
+        var createdParent = await Apply(storage, parent);
+        Assert.That(createdParent.Success, Is.True, IntegrationEnvironment.ErrorMessages(createdParent.Errors));
+        var createdChild = await Apply(storage, child);
+        Assert.That(createdChild.Success, Is.True, IntegrationEnvironment.ErrorMessages(createdChild.Errors));
+
+        Guid key = Guid.CreateVersion7();
+        var inserted = await storage.Execute(
+            $"INSERT INTO {Q("migration_uuid_parent")} ({Q("Id")}) VALUES ('{key:D}');");
+        Assert.That(inserted.Success, Is.True, IntegrationEnvironment.ErrorMessages(inserted.Errors));
+        var linked = await storage.Execute(
+            $"INSERT INTO {Q("migration_uuid_child")} ({Q("Parent")}) VALUES ('{key:D}');");
+        Assert.That(linked.Success, Is.True, IntegrationEnvironment.ErrorMessages(linked.Errors));
+        var invalid = await storage.Execute(
+            $"INSERT INTO {Q("migration_uuid_child")} ({Q("Parent")}) VALUES ('{Guid.CreateVersion7():D}');");
+        Assert.That(invalid.Success, Is.False);
+        var rows = await storage.Query($"SELECT {Q("Id")}, {Q("Parent")} FROM {Q("migration_uuid_child")}");
+        Assert.That(rows.Success, Is.True, IntegrationEnvironment.ErrorMessages(rows.Errors));
+        Assert.Multiple(() =>
+        {
+            Assert.That(rows.Result!.Single()["Parent"], Is.EqualTo(key.ToString("D")));
+            Assert.That(int.TryParse(rows.Result!.Single()["Id"], out int id) && id > 0, Is.True);
+        });
+    }
+
     private static IDBStorage GetStorage(string kind)
     {
         if (kind != "SQLite") DatabaseContainers.RequireDocker();

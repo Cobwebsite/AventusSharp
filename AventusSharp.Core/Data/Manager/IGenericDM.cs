@@ -54,30 +54,30 @@ namespace AventusSharp.Data.Manager
         #endregion
 
         #region Create
-        Task<List<X>> Create<X>(List<X> values) where X : notnull, IStorable;
-        Task<ResultWithError<List<X>>> CreateWithError<X>(List<X> values) where X : notnull, IStorable;
-        Task<bool> BulkCreate<X>(List<X> values, BulkCreateOptions? options = null) where X : notnull, IStorable;
-        Task<VoidWithError> BulkCreateWithError<X>(List<X> values, BulkCreateOptions? options = null) where X : notnull, IStorable;
-        Task<X?> Create<X>(X value) where X : notnull, IStorable;
-        Task<ResultWithError<X>> CreateWithError<X>(X value) where X : notnull, IStorable;
+        Task<List<X>> Create<X>(List<X> values) where X : notnull, IStorableEntity;
+        Task<ResultWithError<List<X>>> CreateWithError<X>(List<X> values) where X : notnull, IStorableEntity;
+        Task<bool> BulkCreate<X>(List<X> values, BulkCreateOptions? options = null) where X : notnull, IStorableEntity;
+        Task<VoidWithError> BulkCreateWithError<X>(List<X> values, BulkCreateOptions? options = null) where X : notnull, IStorableEntity;
+        Task<X?> Create<X>(X value) where X : notnull, IStorableEntity;
+        Task<ResultWithError<X>> CreateWithError<X>(X value) where X : notnull, IStorableEntity;
 
         #endregion
 
         #region Update
-        Task<List<X>> Update<X>(List<X> values) where X : notnull, IStorable;
-        Task<ResultWithError<List<X>>> UpdateWithError<X>(List<X> values) where X : notnull, IStorable;
-        Task<X> Update<X>(X value) where X : notnull, IStorable;
-        Task<ResultWithError<X>> UpdateWithError<X>(X value) where X : notnull, IStorable;
+        Task<List<X>> Update<X>(List<X> values) where X : notnull, IStorableEntity;
+        Task<ResultWithError<List<X>>> UpdateWithError<X>(List<X> values) where X : notnull, IStorableEntity;
+        Task<X> Update<X>(X value) where X : notnull, IStorableEntity;
+        Task<ResultWithError<X>> UpdateWithError<X>(X value) where X : notnull, IStorableEntity;
         #endregion
 
         #region Delete
-        Task<List<X>> Delete<X>(List<X> values) where X : notnull, IStorable;
-        Task<ResultWithError<List<X>>> DeleteWithError<X>(List<X> values) where X : notnull, IStorable;
-        Task<X> Delete<X>(X value) where X : notnull, IStorable;
-        Task<ResultWithError<X>> DeleteWithError<X>(X value) where X : notnull, IStorable;
+        Task<List<X>> Delete<X>(List<X> values) where X : notnull, IStorableEntity;
+        Task<ResultWithError<List<X>>> DeleteWithError<X>(List<X> values) where X : notnull, IStorableEntity;
+        Task<X> Delete<X>(X value) where X : notnull, IStorableEntity;
+        Task<ResultWithError<X>> DeleteWithError<X>(X value) where X : notnull, IStorableEntity;
         #endregion
 
-        Task OnItemLoaded<X>(X item) where X : notnull, IStorable;
+        Task OnItemLoaded<X>(X item) where X : notnull, IStorableEntity;
 
         internal void PrintErrors(IWithError withError);
 
@@ -91,7 +91,7 @@ namespace AventusSharp.Data.Manager
 
         #endregion
     }
-    public interface IGenericDM<U> : IGenericDM where U : notnull, IStorable
+    public interface IGenericDM<U> : IGenericDM where U : notnull, IStorableEntity
     {
         new ResultWithError<PyramidInfo> GetPyramidsInfo<X>() where X : U;
         new ResultWithError<DataMemberInfo> GetMemberInfo<X>(string name) where X : U;

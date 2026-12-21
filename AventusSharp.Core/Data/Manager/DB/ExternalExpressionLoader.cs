@@ -7,7 +7,7 @@ using System.Linq.Expressions;
 
 namespace AventusSharp.Data.Manager.DB;
 
-internal sealed class ExternalExpressionLoader<T> : ExpressionVisitor where T : IStorable
+internal sealed class ExternalExpressionLoader<T> : ExpressionVisitor where T : IStorableEntity
 {
     private readonly DatabaseGenericBuilder<T> builder;
     private readonly ParameterExpression parameter;

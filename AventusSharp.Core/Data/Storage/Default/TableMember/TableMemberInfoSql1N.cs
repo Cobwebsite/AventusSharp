@@ -1,4 +1,4 @@
-using AventusSharp.Localization;
+﻿using AventusSharp.Localization;
 using AventusSharp.Data.Migrations;
 using AventusSharp.Tools;
 using System;
@@ -11,7 +11,12 @@ namespace AventusSharp.Data.Storage.Default.TableMember
     {
         public TableInfo? TableLinked { get; set; }
         public Type? TableLinkedType { get; protected set; }
-        public DbType SqlType { get; protected set; } = DbType.Int32;
+        private DbType sqlType = DbType.Int32;
+        public DbType SqlType
+        {
+            get => TableLinked?.Primary is ITableMemberInfoSqlWritable primary ? primary.SqlType : sqlType;
+            protected set => sqlType = value;
+        }
 
 
         public override bool IsAutoCreate { get; protected set; } = DataMainManager.Config.AutoCreateLink;
@@ -47,15 +52,15 @@ namespace AventusSharp.Data.Storage.Default.TableMember
 
         public override void SetValue(object obj, object? value)
         {
-            if (value is int)
+            if (value is int or Guid or string)
             {
-                SetIntValueToStorable(obj, value);
+                SetKeyValueToStorable(obj, value);
                 return;
             }
             base.SetValue(obj, value);
         }
 
-        private void SetIntValueToStorable(object obj, object? value)
+        private void SetKeyValueToStorable(object obj, object? value)
         {
             object? temp = GetValue(obj);
             if (temp == null)
@@ -73,6 +78,11 @@ namespace AventusSharp.Data.Storage.Default.TableMember
         public override object? GetSqlValue(object obj)
         {
             object? elementRef = GetValue(obj);
+            if (elementRef != null && TableLinked?.Primary is TableMemberInfoSql primary
+                && primary is ITableMemberInfoSqlWritable)
+            {
+                return primary.GetSqlValue(elementRef);
+            }
             if (elementRef is IStorable storableLink)
             {
                 return storableLink.Id;
@@ -103,7 +113,9 @@ namespace AventusSharp.Data.Storage.Default.TableMember
     {
         public override object? GetSqlValue(object obj)
         {
-            return GetValue(obj);
+            return TableLinked?.Primary is TableMemberInfoSql primary
+                ? primary.GetSqlValue(obj)
+                : GetValue(obj);
         }
 
         public TableMemberInfoSqlParent(MemberInfo? memberInfo, TableInfo tableInfo, bool isNullable) : base(memberInfo, tableInfo, isNullable)

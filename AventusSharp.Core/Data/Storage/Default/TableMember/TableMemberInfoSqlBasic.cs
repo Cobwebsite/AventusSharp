@@ -1,4 +1,4 @@
-using AventusSharp.Localization;
+﻿using AventusSharp.Localization;
 using AventusSharp.Data.Attributes;
 using AventusSharp.Data.Manager.DB;
 using AventusSharp.Data.Migrations;
@@ -70,6 +70,10 @@ namespace AventusSharp.Data.Storage.Default.TableMember
             {
                 return result.ToString();
             }
+            else if (result is Guid guid)
+            {
+                return TransformQueryValue(guid);
+            }
             return result;
         }
 
@@ -129,6 +133,13 @@ namespace AventusSharp.Data.Storage.Default.TableMember
             else if (effectiveMemberType == typeof(string))
             {
                 SetValue(obj, value);
+            }
+            else if (effectiveMemberType == typeof(Guid))
+            {
+                if (Guid.TryParseExact(value, "D", out Guid guid))
+                {
+                    SetValue(obj, guid);
+                }
             }
             else if (effectiveMemberType == typeof(char))
             {

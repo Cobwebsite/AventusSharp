@@ -13,7 +13,8 @@ public sealed class TypeToolsTests
     [TestCase(typeof(TimeSpan?), true)]
     [TestCase(typeof(TimeOnly), true)]
     [TestCase(typeof(TimeOnly?), true)]
-    [TestCase(typeof(Guid), false)]
+    [TestCase(typeof(Guid), true)]
+    [TestCase(typeof(Guid?), true)]
     [TestCase(typeof(TypeToolsTests), false)]
     public void Primitive_type_detection_handles_nullable_and_reference_types(
         Type type,

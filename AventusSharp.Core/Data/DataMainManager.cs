@@ -163,7 +163,7 @@ namespace AventusSharp.Data
                     if (type.GetGenericArguments().Length == 1)
                     {
                         Type[] constraints = type.GetGenericArguments()[0].GetGenericParameterConstraints();
-                        if (constraints.Length > 1 || constraints.Length == 0 || constraints[0] != typeof(IStorable))
+                        if (constraints.Length != 1 || (constraints[0] != typeof(IStorable) && constraints[0] != typeof(IStorableEntity)))
                         {
                             result.Errors.Add(new DataError(DataErrorCode.DefaultDMGenericType, AventusTranslations.Get(AventusMessageKeys.Data.DefaultManagerConstraint, type.Name)));
                         }
@@ -453,7 +453,7 @@ namespace AventusSharp.Data
                 List<Type> dataTypes = new();
                 foreach (Assembly assembly in searchingAssemblies)
                 {
-                    dataTypes.AddRange(assembly.GetTypes().Where(type => type.GetInterfaces().Contains(typeof(IStorable)) && (type.IsClass || type.IsInterface) && type.GetCustomAttribute<ManualInit>() == null).ToList());
+                    dataTypes.AddRange(assembly.GetTypes().Where(type => type.GetInterfaces().Contains(typeof(IStorableEntity)) && (type.IsClass || type.IsInterface) && type.GetCustomAttribute<ManualInit>() == null && !IsCompositeStorableBase(type)).ToList());
                 }
                 dataTypes.Insert(0, typeof(IStorable));
 
@@ -531,7 +531,7 @@ namespace AventusSharp.Data
 
                 // load parent
                 Type? parentType = dataType.BaseType;
-                if (parentType == null || parentType == typeof(Object)) { }
+                if (parentType == null || parentType == typeof(Object) || IsCompositeStorableBase(parentType)) { }
                 else if (parentType.IsInterface)
                 {
                     AddDataDependency(dataType, parentType, "*parent");
@@ -554,7 +554,7 @@ namespace AventusSharp.Data
                 Type[] interfaces = dataType.GetCurrentInterfaces();
                 foreach (Type _interface in interfaces)
                 {
-                    if (_interface.GetInterfaces().Contains(typeof(IStorable)))
+                    if (_interface.GetInterfaces().Contains(typeof(IStorableEntity)))
                     {
                         AddDataDependency(dataType, _interface, "*interface");
                     }
@@ -1188,7 +1188,7 @@ namespace AventusSharp.Data
                         {
                             constraintType = TransformTypeGenericToReal(tpc, genericConstraintMapping);
                         }
-                        if (constraintType == typeof(IStorable) || constraintType.GetInterfaces().Contains(typeof(IStorable)))
+                        if (constraintType == typeof(IStorableEntity) || constraintType.GetInterfaces().Contains(typeof(IStorableEntity)))
                         {
                             resultType.Add(constraintType);
                         }
@@ -1217,6 +1217,9 @@ namespace AventusSharp.Data
                 }
                 return result;
             }
+
+            private static bool IsCompositeStorableBase(Type type) =>
+                type.IsGenericType && type.GetGenericTypeDefinition() == typeof(StorableComposite<,,>);
 
             private Type TransformTypeGenericToReal(Type type, Dictionary<string, Type> genericConstraintMapping)
             {

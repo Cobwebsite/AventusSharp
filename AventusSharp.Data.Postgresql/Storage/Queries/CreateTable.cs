@@ -28,7 +28,7 @@ internal class CreateTable
                     ? "SERIAL"
                     : storage.GetSqlColumnType(memberWritable.SqlType, member);
                 string schemaProp = "\t" + storage.QuoteIdentifier(member.SqlName) + " " + typeTxt;
-                if (member.IsPrimary)
+                if (member.IsPrimary && table.KeyMembers.Count == 1)
                 {
                     schemaProp += " PRIMARY KEY";
                 }
@@ -101,6 +101,12 @@ internal class CreateTable
                 foreignConstraint.Add(constraintProp);
             }
 
+        }
+
+        if (table.KeyMembers.Count > 1)
+        {
+            string keyColumns = string.Join(", ", table.KeyMembers.Select(member => storage.QuoteIdentifier(member.SqlName)));
+            schema.Add("\tPRIMARY KEY (" + keyColumns + ")");
         }
 
         sql += string.Join(separator, schema);

@@ -10,7 +10,7 @@ namespace AventusSharp.Data.Storage.Mysql.Queries
 {
     public class Query
     {
-        public static DatabaseQueryBuilderInfo PrepareSQL<X>(DatabaseQueryBuilder<X> queryBuilder, MySQLStorage storage) where X : IStorable
+        public static DatabaseQueryBuilderInfo PrepareSQL<X>(DatabaseQueryBuilder<X> queryBuilder, MySQLStorage storage) where X : IStorableEntity
         {
             DatabaseBuilderInfo mainInfo = queryBuilder.InfoByPath[""];
             List<string> fields = new();

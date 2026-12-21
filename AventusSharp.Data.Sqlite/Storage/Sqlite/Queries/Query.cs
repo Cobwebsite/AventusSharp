@@ -10,7 +10,7 @@ namespace AventusSharp.Data.Storage.Sqlite.Queries
 {
     public class Query
     {
-        public static DatabaseQueryBuilderInfo PrepareSQL<X>(DatabaseQueryBuilder<X> queryBuilder, SqliteStorage storage) where X : IStorable
+        public static DatabaseQueryBuilderInfo PrepareSQL<X>(DatabaseQueryBuilder<X> queryBuilder, SqliteStorage storage) where X : IStorableEntity
         {
             DatabaseBuilderInfo mainInfo = queryBuilder.InfoByPath[""];
             List<string> fields = new();

@@ -927,7 +927,7 @@ namespace AventusSharp.Data.Manager
         #endregion
 
         #region Where
-        protected abstract Task<ResultWithError<List<X>>> WhereLogic<X>(Expression<Func<X, bool>> func) where X : U;
+        protected abstract Task<ResultWithError<List<X>>> WhereLogic<X>(Expression<Func<X, bool>> func, bool isSingle) where X : U;
 
         protected virtual Task<List<GenericError>> CanWhere<X>(Expression<Func<X, bool>> func) where X : U
         {
@@ -1002,7 +1002,7 @@ namespace AventusSharp.Data.Manager
                 PrintErrors(result);
                 return result;
             }
-            result = await WhereLogic(func);
+            result = await WhereLogic(func, false);
             await WrapperAfterWhere(func, result);
             PrintErrors(result);
             return result;
@@ -1093,13 +1093,28 @@ namespace AventusSharp.Data.Manager
         public async Task<ResultWithError<X>> SingleWithError<X>(Expression<Func<X, bool>> func) where X : U
         {
             ResultWithError<X> result = new ResultWithError<X>();
-            ResultWithError<List<X>> where = await WhereWithError<X>(func);
-
-            result.Errors = where.Errors;
-            if (where.Result != null && where.Result.Count > 0)
+            List<GenericError> errors = await CanWhere(func);
+            if (errors.Count > 0)
             {
-                result.Result = where.Result[0];
+                result.Errors = errors;
+                PrintErrors(result);
+                return result;
             }
+            await WrapperBeforeWhere(func, errors);
+            if (errors.Count > 0)
+            {
+                result.Errors = errors;
+                PrintErrors(result);
+                return result;
+            }
+            ResultWithError<List<X>> resultTemp = await WhereLogic(func, true);
+            await WrapperAfterWhere(func, resultTemp);
+            result.Errors.AddRange(resultTemp.Errors);
+            if (resultTemp.Result != null && resultTemp.Result.Count > 0)
+            {
+                result.Result = resultTemp.Result[0];
+            }
+            PrintErrors(result);
             return result;
         }
         private MethodInfo? ISingleWithError = null;

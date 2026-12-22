@@ -1,6 +1,9 @@
 using AventusSharp.Data.Manager;
 using AventusSharp.Data.Manager.DB;
+using AventusSharp.AspNetCore.Hosting;
+using AventusSharp.Hosting;
 using AventusSharpTest.Integration.Models;
+using Microsoft.AspNetCore.Http;
 using NUnit.Framework;
 
 namespace AventusSharpTest.Integration;
@@ -19,6 +22,45 @@ public sealed class DataScopeTests
             "('Visible high', 70, 1)," +
             "('Hidden high', 90, 0);");
         Assert.That(reset.Success, Is.True, IntegrationEnvironment.ErrorMessages(reset.Errors));
+    }
+
+    [Test]
+    public async Task Unique_validation_reuses_the_query_with_the_current_club()
+    {
+        var previous = AventusContextAccessorBase.Current;
+        var context = new AventusContext(new DefaultHttpContext());
+        AventusContextAccessorBase.Current = context;
+        try
+        {
+            context.Items[nameof(ClubScopedRecord.ClubId)] = 1;
+            var first = await ClubScopedRecord.CreateWithError(new ClubScopedRecord { ClubId = 1, Name = "Terms" });
+            Assert.That(first.Success, Is.True, IntegrationEnvironment.ErrorMessages(first.Errors));
+            var second = await ClubScopedRecord.CreateWithError(new ClubScopedRecord { ClubId = 1, Name = "Privacy" });
+            Assert.That(second.Success, Is.True, IntegrationEnvironment.ErrorMessages(second.Errors));
+
+            int minimumId = 0;
+            var prepared = ClubScopedRecord.StartQuery().WhereWithParameters(item => item.Id > minimumId);
+            var firstClubRows = await prepared.New().Prepare(0).RunWithError();
+            Assert.That(firstClubRows.Success, Is.True, IntegrationEnvironment.ErrorMessages(firstClubRows.Errors));
+            Assert.That(firstClubRows.Result!.Select(item => item.Name), Is.EquivalentTo(new[] { "Terms", "Privacy" }));
+
+            context.Items[nameof(ClubScopedRecord.ClubId)] = 2;
+            var otherClub = await ClubScopedRecord.CreateWithError(new ClubScopedRecord { ClubId = 2, Name = "Marketing" });
+            Assert.That(otherClub.Success, Is.True, IntegrationEnvironment.ErrorMessages(otherClub.Errors));
+
+            var secondClubRows = await prepared.New().Prepare(0).RunWithError();
+            Assert.That(secondClubRows.Success, Is.True, IntegrationEnvironment.ErrorMessages(secondClubRows.Errors));
+            Assert.That(secondClubRows.Result!.Select(item => item.Name), Is.EqualTo(new[] { "Marketing" }));
+
+            var duplicate = await ClubScopedRecord.CreateWithError(new ClubScopedRecord { ClubId = 2, Name = "Marketing" });
+            Assert.That(duplicate.Success, Is.False);
+            Assert.That(duplicate.Errors.Select(error => error.Message),
+                Does.Contain("The field must be unique"));
+        }
+        finally
+        {
+            AventusContextAccessorBase.Current = previous;
+        }
     }
 
     [Test]

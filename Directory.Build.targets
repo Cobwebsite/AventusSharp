@@ -1,0 +1,10 @@
+<Project>
+  <Target Name="ExcludeToolPackageDebugSymbols"
+          AfterTargets="PackTool"
+          Condition="'$(ExcludePackageDebugSymbols)' == 'true'">
+    <ItemGroup>
+      <TfmSpecificPackageFile Remove="@(TfmSpecificPackageFile)"
+                              Condition="'%(TfmSpecificPackageFile.Extension)' == '.pdb'" />
+    </ItemGroup>
+  </Target>
+</Project>

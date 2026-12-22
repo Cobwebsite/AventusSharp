@@ -91,6 +91,10 @@ public static class AventusExtension
         return app.UseAventusData([Assembly.GetEntryAssembly()], config);
     }
 
+    public static IApplicationBuilder UseAventusData(this IApplicationBuilder app, Assembly?[] assemblies, Action<DataManagerConfig>? config = null)
+    {
+        return app.UseAventusData((IEnumerable<Assembly?>)assemblies, config);
+    }
     public static IApplicationBuilder UseAventusData(this IApplicationBuilder app, IEnumerable<Assembly?> assemblies, Action<DataManagerConfig>? config = null)
     {
         if (IsExportCommand) return app;
@@ -122,6 +126,10 @@ public static class AventusExtension
         return app.UseAventusHttp([Assembly.GetEntryAssembly()], config);
     }
 
+    public static IApplicationBuilder UseAventusHttp(this IApplicationBuilder app, Assembly?[] assemblies, Action<RouterConfig>? config = null)
+    {
+        return app.UseAventusHttp((IEnumerable<Assembly?>)assemblies, config);
+    }
     public static IApplicationBuilder UseAventusHttp(this IApplicationBuilder app, IEnumerable<Assembly?> assemblies, Action<RouterConfig>? config = null)
     {
         ArgumentNullException.ThrowIfNull(assemblies);
@@ -144,7 +152,7 @@ public static class AventusExtension
             }
             return null;
         });
-        
+
         app.Use((c, n) =>
             RouterAdapter.OnRequest(c, n)
         );
@@ -159,6 +167,10 @@ public static class AventusExtension
         return app.UseAventusWebsocket([Assembly.GetEntryAssembly()], config);
     }
 
+    public static IApplicationBuilder UseAventusWebsocket(this IApplicationBuilder app, Assembly?[] assemblies, Action<WebSocketConfig>? config = null)
+    {
+        return app.UseAventusWebsocket((IEnumerable<Assembly?>)assemblies, config);
+    }
     public static IApplicationBuilder UseAventusWebsocket(this IApplicationBuilder app, IEnumerable<Assembly?> assemblies, Action<WebSocketConfig>? config = null)
     {
         ArgumentNullException.ThrowIfNull(assemblies);
@@ -195,6 +207,10 @@ public static class AventusExtension
         return app.UseAventusSSE([Assembly.GetEntryAssembly()], config);
     }
 
+    public static IApplicationBuilder UseAventusSSE(this IApplicationBuilder app, Assembly?[] assemblies, Action<SSEConfig>? config = null)
+    {
+        return app.UseAventusSSE((IEnumerable<Assembly?>)assemblies, config);
+    }
     public static IApplicationBuilder UseAventusSSE(this IApplicationBuilder app, IEnumerable<Assembly?> assemblies, Action<SSEConfig>? config = null)
     {
         ArgumentNullException.ThrowIfNull(assemblies);
@@ -221,6 +237,10 @@ public static class AventusExtension
         return app.UseAventusScheduler([Assembly.GetEntryAssembly()], config);
     }
 
+    public static IApplicationBuilder UseAventusScheduler(this IApplicationBuilder app, Assembly?[] assemblies, Action<SchedulerManagerConfig>? config = null)
+    {
+        return app.UseAventusScheduler((IEnumerable<Assembly?>)assemblies, config);
+    }
     public static IApplicationBuilder UseAventusScheduler(this IApplicationBuilder app, IEnumerable<Assembly?> assemblies, Action<SchedulerManagerConfig>? config = null)
     {
         ArgumentNullException.ThrowIfNull(assemblies);

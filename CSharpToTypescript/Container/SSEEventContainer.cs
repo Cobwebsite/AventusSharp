@@ -104,7 +104,7 @@ internal class SSEEventContainer : BaseContainer
                     expression = returned.Expression;
                 if (expression != null)
                 {
-                    var constant = ProjectManager.Compilation.GetSemanticModel(expression.SyntaxTree).GetConstantValue(expression);
+                    var constant = ProjectManager.GetSemanticModel(expression.SyntaxTree).GetConstantValue(expression);
                     if (constant.HasValue && constant.Value is string value) return value;
                 }
             }

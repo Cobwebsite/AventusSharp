@@ -506,8 +506,15 @@ public abstract class AventusImage<T> : AventusFile<T> where T : IStorable
                 return result;
             }
 
+            if (Upload.stream == null)
+            {
+                Upload.FileName = Path.GetFileName(compressAction.Result);
+            }
+            else if (compressAction.Result != Upload.FilePath)
+            {
+                Upload.FileName = Path.ChangeExtension(Upload.FileName, Path.GetExtension(compressAction.Result));
+            }
             Upload.FilePath = compressAction.Result;
-            Upload.FileName = Path.GetFileName(Upload.FilePath);
 
             return result;
         }

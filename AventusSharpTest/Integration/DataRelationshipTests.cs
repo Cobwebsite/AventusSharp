@@ -986,7 +986,7 @@ public sealed class DataRelationshipTests
         Assert.That(loaded.Result.Room.Lamps.Select(item => item.Id),
             Is.EquivalentTo(new[] { first!.Id, second!.Id }));
         Assert.That(loaded.Result.Room.Lamps,
-            Has.All.Matches<TestLamp>(lamp => ReferenceEquals(lamp.Room, room)));
+            Has.All.Matches<TestLamp>(lamp => lamp is not null && ReferenceEquals(lamp.Room, room)));
     }
 
     [Test]

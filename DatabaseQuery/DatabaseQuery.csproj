@@ -2,7 +2,7 @@
 
   <PropertyGroup>
     <PackageId>AventusSharp.DatabaseQuery</PackageId>
-    <Version>0.0.23</Version>
+    <Version>0.0.36</Version>
     <Authors>Cobwebsite</Authors>
     <Company>ch.cobwebsite</Company>
     <Copyright>Copyright © 2024 Cobwebsite</Copyright>
@@ -16,7 +16,7 @@
     <PackageLicenseFile>LICENSE</PackageLicenseFile>
 
     <OutputType>Exe</OutputType>
-    <TargetFramework>net10.0</TargetFramework>
+    <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <DisableMSBuildAssemblyCopyCheck>true</DisableMSBuildAssemblyCopyCheck>

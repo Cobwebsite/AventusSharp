@@ -577,7 +577,7 @@ namespace CSharpToTypescript.Container
                 {
                     if (equalsSyntax.Value is ObjectCreationExpressionSyntax newSyntax && newSyntax.Type is IdentifierNameSyntax nameSyntax)
                     {
-                        SymbolInfo temp = ProjectManager.Compilation.GetSemanticModel(nameSyntax.SyntaxTree).GetSymbolInfo(newSyntax);
+                        SymbolInfo temp = ProjectManager.GetSemanticModel(nameSyntax.SyntaxTree).GetSymbolInfo(newSyntax);
                         if (temp.Symbol is IMethodSymbol methodSymbol)
                         {
                             string typeName = this.GetTypeName(methodSymbol.ContainingType);

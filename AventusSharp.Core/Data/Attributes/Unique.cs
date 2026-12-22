@@ -31,6 +31,11 @@ namespace AventusSharp.Data.Attributes
         {
             if (value == null) return ValidationResult.Success;
 
+            if (context.FieldType.IsEnum && value is string enumValue)
+            {
+                value = Enum.Parse(context.FieldType, enumValue);
+            }
+
             if (query == null && context.TableInfo.DM != null && context.ReflectedType != null)
             {
                 MethodInfo? m = GetType().GetMethod("LoadQuery", BindingFlags.NonPublic | BindingFlags.Instance);
@@ -94,13 +99,13 @@ namespace AventusSharp.Data.Attributes
             // value
             Expression<Func<T?>> propLambda = () => value;
 
-            Type? typeIfNullable = System.Nullable.GetUnderlyingType(nameProperty.Type);
-            if (typeIfNullable != null)
+            Expression comparisonValue = propLambda.Body;
+            if (System.Nullable.GetUnderlyingType(nameProperty.Type) != null)
             {
-                nameProperty = Expression.Call(nameProperty, "GetValueOrDefault", Type.EmptyTypes);
+                comparisonValue = Expression.Convert(comparisonValue, nameProperty.Type);
             }
             // t.$FieldName == value
-            Expression e1 = Expression.Equal(nameProperty, propLambda.Body);
+            Expression e1 = Expression.Equal(nameProperty, comparisonValue);
 
             // t.Id
             Expression idProperty = Expression.PropertyOrField(argParam, Storable.Id);
@@ -115,7 +120,7 @@ namespace AventusSharp.Data.Attributes
             // t => t.$FieldName == value && t.Id != id
             LambdaExpression lambda = Expression.Lambda(e3, argParam);
             var prepared = whereWithParam.Invoke(query, new object[] { lambda });
-            if (prepared is QueryBuilderPrepared<T> preparedQuery)
+            if (prepared is IQueryBuilderPrepared preparedQuery)
             {
                 prepare = async (object value, int id) =>
                 {

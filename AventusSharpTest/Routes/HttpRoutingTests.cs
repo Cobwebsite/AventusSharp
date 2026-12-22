@@ -38,7 +38,7 @@ public sealed class HttpRoutingTests
 
         Assert.Multiple(() =>
         {
-            Assert.That(routes, Has.Count.EqualTo(29));
+            Assert.That(routes, Has.Count.EqualTo(31));
             Assert.That(routes.Any(route =>
                 route.baseUrl == "/tests/hello/{name}" &&
                 route.method == AventusSharp.Routes.Request.MethodType.Get), Is.True);
@@ -197,6 +197,41 @@ public sealed class HttpRoutingTests
     }
 
     [Test]
+    public async Task Body_validation_awaits_and_accumulates_field_and_property_errors()
+    {
+        var context = CreateContext("POST", "/tests/validate-body");
+        context.Request.ContentType = "application/json";
+        context.Request.Body = new MemoryStream(Encoding.UTF8.GetBytes("""{"body":[{"Property":-1}]}"""));
+
+        await RouterAdapter.OnRequest(context, () => Task.CompletedTask);
+
+        Assert.That(context.Response.StatusCode, Is.EqualTo(422));
+        var errors = (JArray)JObject.Parse(ReadBody(context))["Errors"]!;
+        Assert.That(errors.Select(error => error["Message"]?.Value<string>()),
+            Is.EquivalentTo(new[] { "Property must be positive", "Field must be positive" }));
+    }
+
+    [TestCase("""{"body":[{"Field":1}]}""", "Property is required")]
+    [TestCase("""{"body":[{"Field":1,"Property":1,"Name":"long"}]}""", "Name is too long")]
+    [TestCase("""{"body":[{"Field":1,"Property":1,"Name":"ok"}]}""", null)]
+    public async Task Body_validation_respects_explicit_order_and_configured_arguments(string body, string? message)
+    {
+        var context = CreateContext("POST", "/tests/validate-body");
+        context.Request.ContentType = "application/json";
+        context.Request.Body = new MemoryStream(Encoding.UTF8.GetBytes(body));
+
+        await RouterAdapter.OnRequest(context, () => Task.CompletedTask);
+
+        Assert.That(context.Response.StatusCode, Is.EqualTo(message == null ? 200 : 422));
+        if (message != null)
+        {
+            var errors = (JArray)JObject.Parse(ReadBody(context))["Errors"]!;
+            Assert.That(errors.Select(error => error["Message"]?.Value<string>()),
+                Is.EqualTo(new[] { message }));
+        }
+    }
+
+    [Test]
     public async Task Unknown_route_calls_next_middleware()
     {
         var context = CreateContext("GET", "/not-registered");
@@ -312,7 +347,11 @@ public sealed class HttpRoutingTests
         context.Request.ContentType = contentType;
         context.Request.Body = new MemoryStream(Encoding.UTF8.GetBytes(body));
 
-        await RouterAdapter.OnRequest(context, () => Task.CompletedTask);
+        Assert.That(await RouterAdapter.Resolve(context), Is.Not.Null);
+        Assert.That(context.Response.StatusCode, Is.EqualTo(200));
+        Assert.That(ReadBody(context), Is.Empty);
+
+        await RouterAdapter.OnRequest(context, () => throw new AssertionException("The matched route should not fall through."));
 
         Assert.That(context.Response.StatusCode, Is.EqualTo(422));
         var json = JObject.Parse(ReadBody(context));
@@ -349,6 +388,20 @@ public sealed class HttpRoutingTests
             Assert.That(ReadBody(context), Is.EqualTo("blocked"));
             Assert.That(RouterMiddleware.AventusContextScope, Is.Null);
         });
+    }
+
+    [TestCase("{invalid")]
+    [TestCase("{}")]
+    public async Task Middleware_can_short_circuit_a_route_with_an_invalid_body(string body)
+    {
+        var context = CreateContext("POST", "/tests/blocked");
+        context.Request.ContentType = "application/json";
+        context.Request.Body = new MemoryStream(Encoding.UTF8.GetBytes(body));
+
+        await RouterAdapter.OnRequest(context, () => throw new AssertionException("The matched route should not fall through."));
+
+        Assert.That(context.Response.StatusCode, Is.EqualTo(403));
+        Assert.That(ReadBody(context), Is.EqualTo("blocked"));
     }
 
     [TestCase("GET", "/tests/multi-a")]
@@ -441,7 +494,7 @@ public sealed class HttpRoutingTests
     }
 
     [Test]
-    public async Task Multipart_upload_binds_file_and_removes_test_temp_file()
+    public async Task Multipart_upload_binds_file_and_removes_temp_file()
     {
         var fileName = $"aventus-http-{Guid.NewGuid():N}.txt";
         using var multipart = new MultipartFormDataContent();
@@ -471,7 +524,7 @@ public sealed class HttpRoutingTests
                     Is.EqualTo("uploaded content"));
                 Assert.That(json["IsInsideTemp"]?.Value<bool>(), Is.True);
                 Assert.That(filePath, Is.Not.Null);
-                Assert.That(File.Exists(filePath), Is.True);
+                Assert.That(File.Exists(filePath), Is.False);
             });
         }
         finally
@@ -549,19 +602,18 @@ public sealed class HttpRoutingTests
     }
 
     [Test]
-    public async Task Multipart_upload_binds_a_list_of_files()
+    public async Task Multipart_upload_binds_distinct_files_with_the_same_client_name()
     {
-        var firstName = $"aventus-list-a-{Guid.NewGuid():N}.txt";
-        var secondName = $"aventus-list-b-{Guid.NewGuid():N}.txt";
+        var fileName = $"aventus-list-{Guid.NewGuid():N}.txt";
         using var multipart = new MultipartFormDataContent();
         multipart.Add(
             new ByteArrayContent(Encoding.UTF8.GetBytes("first file")),
             "files[0]",
-            firstName);
+            fileName);
         multipart.Add(
             new ByteArrayContent(Encoding.UTF8.GetBytes("second file")),
             "files[1]",
-            secondName);
+            fileName);
         var context = await CreateMultipartContext("/tests/upload-many", multipart);
 
         await RouterAdapter.OnRequest(context, () => Task.CompletedTask);
@@ -577,9 +629,12 @@ public sealed class HttpRoutingTests
             {
                 Assert.That(context.Response.StatusCode, Is.EqualTo(200));
                 Assert.That(json.Select(item => item["FileName"]?.Value<string>()),
-                    Is.EqualTo(new[] { firstName, secondName }));
+                    Is.EqualTo(new[] { fileName, fileName }));
                 Assert.That(json.Select(item => item["Content"]?.Value<string>()),
                     Is.EqualTo(new[] { "first file", "second file" }));
+                Assert.That(paths, Has.Count.EqualTo(2));
+                Assert.That(paths, Is.Unique);
+                Assert.That(paths.Any(File.Exists), Is.False);
             });
         }
         finally
@@ -588,6 +643,25 @@ public sealed class HttpRoutingTests
                 File.Delete(path);
             context.Request.Body.Dispose();
         }
+    }
+
+    [Test]
+    public async Task Multipart_upload_removes_temp_file_after_binding_rejection()
+    {
+        using var multipart = new MultipartFormDataContent();
+        multipart.Add(new StringContent("uploaded content"), "file", "capture.txt");
+        var context = await CreateMultipartContext("/tests/validate-body", multipart);
+        using var requestBody = context.Request.Body;
+
+        RouterResolve? resolve = await RouterAdapter.Resolve(context);
+        string? filePath = resolve?.Body?.GetFile("file")?.FilePath;
+        Assert.That(filePath, Is.Not.Null);
+        Assert.That(File.Exists(filePath), Is.True);
+
+        await RouterAdapter.OnRequest(context, () => Task.CompletedTask);
+
+        Assert.That(context.Response.StatusCode, Is.EqualTo(422));
+        Assert.That(File.Exists(filePath), Is.False);
     }
 
     [Test]
@@ -729,6 +803,10 @@ public sealed class HttpRoutingTests
         public object Sum(SumBody body) => new { Result = body.Left + body.Right };
 
         [Post]
+        [HttpPath("/validate-body")]
+        public string ValidateBody(ValidatedBody[] body) => "valid";
+
+        [Post]
         [HttpPath("/sum-list")]
         public object SumList(List<SumBody> items) => new { Result = items.Sum(item => item.Left + item.Right) };
 
@@ -785,6 +863,11 @@ public sealed class HttpRoutingTests
         [HttpPath("/blocked")]
         [BlockingMiddleware]
         public string Blocked() => "must not execute";
+
+        [Post]
+        [HttpPath("/blocked")]
+        [BlockingMiddleware]
+        public string BlockedWithBody(SumBody body) => "must not execute";
 
         [Get]
         [Post]
@@ -883,6 +966,33 @@ public sealed class HttpRoutingTests
         [HttpPath("/global-service")]
         public string GlobalService(IGlobalRouteDependency dependency) =>
             dependency.Value;
+    }
+
+    public sealed class ValidatedBody
+    {
+        [Positive]
+        [Required("Property is required")]
+        [ValidationOrder<Required, PositiveAttribute>]
+        public int? Property { get; set; }
+
+        [Size(2, "Name is too long")]
+        [Required]
+        [ValidationOrder<Required, Size>]
+        public string Name { get; set; } = "ok";
+
+        [Positive]
+        public int Field = 0;
+    }
+
+    public sealed class PositiveAttribute : ValidationRequest
+    {
+        public override async Task<ValidationRequestResult> IsValid(object? value, ValidationRequestContext context)
+        {
+            await Task.Yield();
+            return value is int number && number > 0
+                ? ValidationRequestResult.Success
+                : new ValidationRequestResult(context.FieldName + " must be positive", context.FieldName);
+        }
     }
 
     public sealed class SumBody

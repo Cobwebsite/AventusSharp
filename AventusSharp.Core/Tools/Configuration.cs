@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using System.Reflection;
 using AventusSharp.Tools.Attributes;
 using Microsoft.Extensions.Configuration;
@@ -12,6 +13,30 @@ namespace AventusSharp.Tools
         protected AutoConfiguration(IConfiguration configuration)
         {
             LoadConfiguration(configuration);
+        }
+
+        /// <summary>
+        /// Loads configuration from a JSON file. Relative paths are resolved from the application's base directory.
+        /// </summary>
+        protected AutoConfiguration(string path)
+        {
+            ArgumentException.ThrowIfNullOrWhiteSpace(path);
+
+            using Stream stream = File.OpenRead(Path.GetFullPath(path, AppContext.BaseDirectory));
+            LoadConfiguration(BuildJsonConfiguration(stream));
+        }
+
+        /// <summary>
+        /// Loads configuration from a JSON stream, such as a packaged application asset.
+        /// </summary>
+        protected AutoConfiguration(Stream stream)
+            : this(BuildJsonConfiguration(stream))
+        {
+        }
+
+        private static IConfiguration BuildJsonConfiguration(Stream stream)
+        {
+            return new ConfigurationBuilder().AddJsonStream(stream).Build();
         }
 
         private void LoadConfiguration(IConfiguration configuration)

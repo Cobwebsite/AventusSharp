@@ -21,6 +21,25 @@ public sealed class DockerDatabaseIntegrationTests
     }
 
     [Test]
+    public async Task MySql_validates_unique_enum_values()
+    {
+        var ready = new MySqlUniqueState { State = DeviceState.Ready, OptionalState = DeviceState.Ready };
+        var running = new MySqlUniqueState { State = DeviceState.Running };
+
+        Assert.That((await running.CreateWithError()).Select(error => error.Message), Is.Empty);
+        Assert.That((await ready.CreateWithError()).Select(error => error.Message), Is.Empty);
+        Assert.That((await ready.UpdateWithError()).Select(error => error.Message), Is.Empty);
+
+        var duplicateState = new MySqlUniqueState { State = DeviceState.Ready };
+        var duplicateOptional = new MySqlUniqueState { State = DeviceState.Stopped, OptionalState = DeviceState.Ready };
+
+        Assert.That((await duplicateState.CreateWithError()).Select(error => error.Message),
+            Does.Contain("State already exists"));
+        Assert.That((await duplicateOptional.CreateWithError()).Select(error => error.Message),
+            Does.Contain("Optional state already exists"));
+    }
+
+    [Test]
     public async Task MySql_generates_schema_and_executes_crud_and_lambda_queries()
     {
         await VerifyProvider(
@@ -299,18 +318,14 @@ public sealed class DockerDatabaseIntegrationTests
         IDBStorage invalidStorage,
         IDBStorage validStorage)
     {
-        VoidWithError? failedConnection = null;
-        Assert.DoesNotThrowAsync(async () =>
-        {
-            failedConnection = await invalidStorage.ConnectWithError();
-        });
+        var failedConnection = await invalidStorage.ConnectWithError();
+        Assert.That(failedConnection, Is.Not.Null);
         var validConnection = await validStorage.ConnectWithError();
         var validQuery = await validStorage.Query("SELECT 1 AS value;");
 
         Assert.Multiple(() =>
         {
-            Assert.That(failedConnection, Is.Not.Null);
-            Assert.That(failedConnection!.Success, Is.False);
+            Assert.That(failedConnection.Success, Is.False);
             Assert.That(failedConnection.Errors, Is.Not.Empty);
             Assert.That(validConnection.Success, Is.True,
                 string.Join(Environment.NewLine,

@@ -28,9 +28,15 @@ namespace CSharpToTypescript
             {
                 return fileName;
             }
-            fileName = fileName.Replace(ProjectManager.Config.baseDir + Path.DirectorySeparatorChar, "").Replace(".cs", "");
-            fileName = Path.Combine(ProjectManager.Config.outputPath, fileName);
-            return fileName;
+            string? sourceDirectory = ProjectManager.GetSourceProjectDirectory(fileName);
+            if (sourceDirectory == null) return null;
+
+            string relativePath = Path.GetRelativePath(sourceDirectory, fileName);
+            string mainDirectory = Path.GetFullPath(ProjectManager.Config.baseDir);
+            if (!string.Equals(sourceDirectory, mainDirectory, StringComparison.OrdinalIgnoreCase))
+                relativePath = Path.Combine(Path.GetFileName(sourceDirectory), relativePath);
+
+            return Path.Combine(ProjectManager.Config.outputPath, Path.ChangeExtension(relativePath, null));
         }
         public static BaseContainer? GetContainer(ISymbol? symbol)
         {

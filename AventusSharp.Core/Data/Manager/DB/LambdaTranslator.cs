@@ -329,6 +329,7 @@ namespace AventusSharp.Data.Manager.DB
     }
     public class LambdaTranslator<T> : ExpressionVisitor
     {
+        internal Dictionary<string, object>? ScopeParameters { get; init; }
         private static List<Type> _dateTypes = new List<Type>() { typeof(DateTime), typeof(Datetime), typeof(Date) };
         public List<string> paths = new();
         public List<WhereGroupFctSqlEnum> sqlFcts = new();
@@ -816,7 +817,7 @@ namespace AventusSharp.Data.Manager.DB
             return false;
         }
 
-        private static bool TryGetEnumConstant(
+        private bool TryGetEnumConstant(
             Expression expression,
             Type enumType,
             out string value)
@@ -828,19 +829,20 @@ namespace AventusSharp.Data.Manager.DB
                 expression = unary.Operand;
             }
 
-            if (expression is ConstantExpression constant
-                && constant.Value != null)
+            if ((!databaseBuilder.ReplaceWhereByParameters || expression is ConstantExpression)
+                && TryEvaluateValue(expression, out object? evaluated)
+                && evaluated != null)
             {
-                if (constant.Value.GetType().IsEnum)
+                if (evaluated.GetType().IsEnum)
                 {
-                    value = constant.Value.ToString()!;
+                    value = evaluated.ToString()!;
                     return true;
                 }
-                if (constant.Value is IConvertible)
+                if (evaluated is IConvertible)
                 {
                     try
                     {
-                        value = Enum.ToObject(enumType, constant.Value).ToString()!;
+                        value = Enum.ToObject(enumType, evaluated).ToString()!;
                         return true;
                     }
                     catch
@@ -1007,10 +1009,10 @@ namespace AventusSharp.Data.Manager.DB
 
                             if (isBase)
                             {
-                                if (databaseBuilder.ReplaceWhereByParameters)
+                                if (databaseBuilder.ReplaceWhereByParameters && (ScopeParameters == null || value != null))
                                 {
                                     variableAccess.Add(memberInfo);
-                                    SetInfoToQueryBuilder();
+                                    SetInfoToQueryBuilder(value);
                                 }
                                 else
                                 {
@@ -1050,10 +1052,10 @@ namespace AventusSharp.Data.Manager.DB
                                 object? value = memberInfo.GetValue(cstExpression.Value);
                                 if (isBase)
                                 {
-                                    if (databaseBuilder.ReplaceWhereByParameters)
+                                    if (databaseBuilder.ReplaceWhereByParameters && (ScopeParameters == null || value != null))
                                     {
                                         variableAccess.Add(memberInfo);
-                                        SetInfoToQueryBuilder();
+                                        SetInfoToQueryBuilder(value);
                                     }
                                     else
                                     {
@@ -1373,7 +1375,7 @@ namespace AventusSharp.Data.Manager.DB
                     object? result = node.Method.Invoke(on.Value, new object?[] { param.Value });
                     if (parentExpression is BinaryExpression && param.Value != null && result != null)
                     {
-                        SetQuickInfoToQueryBuilder(param.Value.ToString() ?? "", result.GetType());
+                        SetQuickInfoToQueryBuilder(param.Value.ToString() ?? "", result);
                     }
                     return Expression.Constant(result, node.Method.ReturnType);
                 }
@@ -1484,7 +1486,26 @@ namespace AventusSharp.Data.Manager.DB
             }
             throw new Exception("Can't transform to constant expression");
         }
-        private void SetInfoToQueryBuilder()
+        private string GetParameterName(string name, object? capturedValue)
+        {
+            if (ScopeParameters == null)
+            {
+                return name;
+            }
+
+            int index = ScopeParameters.Count;
+            string scopeName;
+            do
+            {
+                scopeName = $"__scope_{index++}_";
+            }
+            while (databaseBuilder.WhereParamsInfo.ContainsKey(scopeName));
+
+            ScopeParameters.Add(scopeName, capturedValue!);
+            return scopeName;
+        }
+
+        private void SetInfoToQueryBuilder(object? capturedValue)
         {
             List<DataMemberInfo> members = variableAccess;
             List<TableMemberInfoSql> result = new();
@@ -1502,7 +1523,7 @@ namespace AventusSharp.Data.Manager.DB
             }
 
             Type from = members[0].Type ?? throw new Exception("The first members for query " + string.Join(".", members.Select(m => m.Name) + " has no type"));
-            string paramName = string.Join(".", variableAccess.Select(v => v.Name));
+            string paramName = GetParameterName(string.Join(".", variableAccess.Select(v => v.Name)), capturedValue);
 
             if (databaseBuilder.WhereParamsInfo.ContainsKey(paramName))
             {
@@ -1541,7 +1562,7 @@ namespace AventusSharp.Data.Manager.DB
                 DbType = (DbType)dbType,
                 MembersList = result,
                 Name = paramName,
-                TypeLvl0 = from,
+                TypeLvl0 = ScopeParameters == null ? from : capturedValue!.GetType(),
                 Value = null,
                 FctMethodCall = fctMethodCall,
             });
@@ -1550,8 +1571,10 @@ namespace AventusSharp.Data.Manager.DB
 
         }
 
-        private void SetQuickInfoToQueryBuilder(string paramName, Type type)
+        private void SetQuickInfoToQueryBuilder(string paramName, object value)
         {
+            paramName = GetParameterName(paramName, value);
+            Type type = value.GetType();
             if (databaseBuilder.WhereParamsInfo.ContainsKey(paramName))
             {
                 // already present

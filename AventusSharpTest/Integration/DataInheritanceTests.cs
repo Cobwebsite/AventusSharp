@@ -441,7 +441,7 @@ public sealed class DataInheritanceTests
         Assert.That(columns.Result!.Select(column => column["name"]),
             Does.Contain("Gateway"));
         Assert.That(foreignKeys.Result, Has.Some.Matches<Dictionary<string, string?>>(
-            row => row["from"] == "Gateway" && row["table"] == "test_forced_gateways"));
+            row => row is not null && row["from"] == "Gateway" && row["table"] == "test_forced_gateways"));
     }
 
     [Test]

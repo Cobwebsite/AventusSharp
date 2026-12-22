@@ -16,6 +16,7 @@ namespace AventusSharp.Routes
         RouteAlreadyExist,
         ConfigError,
         InvalidFormData,
+        ValidationError
     }
     public class RouteError : GenericError<RouteErrorCode>
     {

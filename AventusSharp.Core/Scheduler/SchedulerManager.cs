@@ -87,6 +87,10 @@ public static class SchedulerManager
 
     public static Task<VoidWithError> Init(Assembly? assembly) => Init([assembly]);
 
+    public static Task<VoidWithError> Init(Assembly?[] assemblies)
+    {
+        return Init((IEnumerable<Assembly?>)assemblies);
+    }
     public static async Task<VoidWithError> Init(IEnumerable<Assembly?> assemblies)
     {
         ArgumentNullException.ThrowIfNull(assemblies);

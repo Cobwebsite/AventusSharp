@@ -31,6 +31,9 @@ public static class Binder
         {
             if (!destProp.CanWrite) continue;
 
+            NoBind? nobindAttr = destProp.GetCustomAttribute<NoBind>();
+            if (nobindAttr != null) continue;
+
             Bind? bindAttr = destProp.GetCustomAttribute<Bind>();
             string sourceName = bindAttr?.Name ?? destProp.Name;
 
@@ -73,6 +76,11 @@ public class Bind : Attribute
 {
     public string? Name { get; }
     public Bind(string name) => Name = name;
+}
+
+[AttributeUsage(AttributeTargets.Property)]
+public class NoBind : Attribute
+{
 }
 
 [AttributeUsage(AttributeTargets.Property)]

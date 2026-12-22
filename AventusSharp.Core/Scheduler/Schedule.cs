@@ -86,6 +86,15 @@ namespace AventusSharp.Scheduler
         }
 
         /// <summary>
+        /// Schedules a new job in the registry.
+        /// </summary>
+        /// <param name="actions">Jobs to schedule</param>
+        public Schedule(Action[] actions) : this((IEnumerable<Action>)actions)
+        {
+
+        }
+
+        /// <summary>
         /// Executes the job regardless its schedule.
         /// </summary>
         public void Execute()

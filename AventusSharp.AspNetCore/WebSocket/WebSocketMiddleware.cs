@@ -66,7 +66,7 @@ namespace AventusSharp.WebSocket
         {
             WsEndPoint? endPoint = endPointInstances.Values.FirstOrDefault(p => p.GetType() == typeof(T));
             if (endPoint == null) return null;
-            if(endPoint is T t) return t;
+            if (endPoint is T t) return t;
             return null;
         }
         public static WebSocketConnection? GetConnection<T>(string sessionId) where T : WsEndPoint
@@ -105,6 +105,10 @@ namespace AventusSharp.WebSocket
             return Register(typesEndpoint, typesRoute);
         }
 
+        public static VoidWithError Register(Assembly?[] assemblies)
+        {
+            return Register((IEnumerable<Assembly?>)assemblies);
+        }
         public static VoidWithError Register(IEnumerable<Assembly?> assemblies)
         {
             ArgumentNullException.ThrowIfNull(assemblies);
@@ -118,6 +122,10 @@ namespace AventusSharp.WebSocket
                 types.Where(type => type.GetInterfaces().Contains(typeof(IWsRouter))));
         }
 
+        public static VoidWithError Register(Type[] typesEndpoint, Type[] typesRoute)
+        {
+            return Register((IEnumerable<Type>)typesEndpoint, (IEnumerable<Type>)typesRoute);
+        }
         public static VoidWithError Register(IEnumerable<Type> typesEndpoint, IEnumerable<Type> typesRoute)
         {
             VoidWithError result;
@@ -278,7 +286,12 @@ namespace AventusSharp.WebSocket
 
                     foreach (string route in infoMethod.paths)
                     {
-                        Dictionary<string, WebSocketRouterParameterInfo> @params = fctParams.ToDictionary(p => p.name, p => p);
+                        Dictionary<string, WebSocketRouterParameterInfo> @params = fctParams.ToDictionary(p => p.name,
+                            p => new WebSocketRouterParameterInfo(p.name, p.type)
+                            {
+                                positionCSharp = p.positionCSharp,
+                                optional = p.optional
+                            });
                         string urlPattern = route;
                         string url = transformPattern(urlPattern, @params, routeInstances[t], false);
                         Regex regex = transformPatternIntoRegex(url);
@@ -330,7 +343,10 @@ namespace AventusSharp.WebSocket
                         Pattern = routeInfo.Value.pattern.ToString(),
                         MethodName = routeInfo.Value.action.Name,
                         ClassName = routeInfo.Value.action.ReflectedType!.FullName!,
-                        Params = routeInfo.Value.parameters.Select(p => p.Value.type.FullName!).ToList()
+                        Params = routeInfo.Value.parameters.Select(p => p.Value.type.FullName!).ToList(),
+                        EndPointClass = endpointInfo.Value.GetType().FullName,
+                        EndPointPath = endpointInfo.Value.Path,
+                        ResponseType = (int)routeInfo.Value.eventType
                     });
                 }
             }

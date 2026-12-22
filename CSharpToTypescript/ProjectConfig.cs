@@ -26,6 +26,7 @@ namespace CSharpToTypescript
         public bool exportErrorsByDefault = true;
 
         public List<string> packagesExport = new();
+        public List<string> internalAssemblies = new();
 
         private string? _basedir;
         public Assembly? compiledAssembly;

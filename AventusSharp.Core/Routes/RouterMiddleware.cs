@@ -65,6 +65,10 @@ namespace AventusSharp.Routes
             return Register(types);
         }
 
+        public static VoidWithError Register(Assembly?[] assemblies)
+        {
+            return Register((IEnumerable<Assembly?>)assemblies);
+        }
         public static VoidWithError Register(IEnumerable<Assembly?> assemblies)
         {
             ArgumentNullException.ThrowIfNull(assemblies);
@@ -77,6 +81,10 @@ namespace AventusSharp.Routes
             return Register(types);
         }
 
+        public static VoidWithError Register(Type[] types)
+        {
+            return Register((IEnumerable<Type>)types);
+        }
         public static VoidWithError Register(IEnumerable<Type> types)
         {
             VoidWithRouteError result = LoadConfig();
@@ -216,7 +224,12 @@ namespace AventusSharp.Routes
                             foreach (MethodType methodType in methodsToUse)
                             {
 
-                                Dictionary<string, RouterParameterInfo> @params = fctParams.ToDictionary(p => p.name, p => p);
+                                Dictionary<string, RouterParameterInfo> @params = fctParams.ToDictionary(p => p.name,
+                                    p => new RouterParameterInfo(p.name, p.type)
+                                    {
+                                        positionCSharp = p.positionCSharp,
+                                        optional = p.optional
+                                    });
                                 string urlPattern = route;
                                 try
                                 {
@@ -425,100 +438,106 @@ namespace AventusSharp.Routes
                         }
                         RouterBody? body = null;
                         object?[] param = new object[routerInfo.nbParamsFunction];
-                        foreach (RouterParameterInfo parameter in routerInfo.parameters.Values)
+                        RouterResolve routerResolve = new RouterResolve(routerInfo, param);
+                        try
                         {
-                            if (parameter.positionCSharp != -1)
+                            foreach (RouterParameterInfo parameter in routerInfo.parameters.Values)
                             {
-                                if (parameter.positionUrl == -1)
+                                if (parameter.positionCSharp != -1)
                                 {
-                                    if (parameter.type == typeof(IAventusContext))
+                                    if (parameter.positionUrl == -1)
                                     {
-                                        param[parameter.positionCSharp] = context;
-                                    }
-                                    else
-                                    {
-                                        object? value = null;
-
-                                        // check if dependancies injection
-                                        if (injected.ContainsKey(parameter.type))
+                                        if (parameter.type == typeof(IAventusContext))
                                         {
-                                            value = injected[parameter.type];
+                                            param[parameter.positionCSharp] = context;
                                         }
-                                        else if (wellKnown != null && wellKnown.ContainsKey(parameter.type))
-                                        {
-                                            value = wellKnown[parameter.type];
-                                        }
-                                        // check if body
                                         else
                                         {
-                                            value = context.Services.GetService(parameter.type);
-                                            if (value == null)
+                                            object? value = null;
+
+                                            // check if dependancies injection
+                                            if (injected.ContainsKey(parameter.type))
                                             {
-                                                value = _externalResolve(parameter.type, context);
+                                                value = injected[parameter.type];
+                                            }
+                                            else if (wellKnown != null && wellKnown.ContainsKey(parameter.type))
+                                            {
+                                                value = wellKnown[parameter.type];
+                                            }
+                                            // check if body
+                                            else
+                                            {
+                                                value = context.Services.GetService(parameter.type);
                                                 if (value == null)
                                                 {
-                                                    if (body == null)
+                                                    value = _externalResolve(parameter.type, context);
+                                                    if (value == null)
                                                     {
-                                                        body = new RouterBody(context);
-                                                        VoidWithRouteError resultTemp = await body.Parse();
-                                                        if (!resultTemp.Success)
+                                                        if (body == null)
                                                         {
-                                                            context.Response.StatusCode = 422;
-                                                            await new Json(resultTemp, 422).send(context, routerInfo.router);
-                                                            return null;
+                                                            body = routerResolve.Body = new RouterBody(context);
+                                                            VoidWithRouteError resultTemp = await body.Parse();
+                                                            if (!resultTemp.Success)
+                                                            {
+                                                                routerResolve.BodyError = resultTemp;
+                                                                break;
+                                                            }
                                                         }
-                                                    }
-                                                    if (parameter.type == typeof(HttpFile))
-                                                    {
-                                                        value = body.GetFile(parameter.name);
-                                                    }
-                                                    else if (parameter.type == typeof(List<HttpFile>))
-                                                    {
-                                                        value = body.GetFiles(parameter.name);
-                                                    }
-                                                    else
-                                                    {
-                                                        ResultWithRouteError<object> bodyPart = body.GetData(parameter.type, parameter.name, parameter.optional);
-                                                        if (!bodyPart.Success)
+                                                        if (parameter.type == typeof(HttpFile))
                                                         {
-                                                            context.Response.StatusCode = 422;
-                                                            await new Json(bodyPart, 422).send(context, routerInfo.router);
-                                                            return null;
+                                                            value = body.GetFile(parameter.name);
                                                         }
-                                                        value = bodyPart.Result;
+                                                        else if (parameter.type == typeof(List<HttpFile>))
+                                                        {
+                                                            value = body.GetFiles(parameter.name);
+                                                        }
+                                                        else
+                                                        {
+                                                            ResultWithError<object> bodyPart = await body.GetDataAsync(parameter.type, parameter.name, parameter.optional);
+                                                            if (!bodyPart.Success)
+                                                            {
+                                                                routerResolve.BodyError = bodyPart;
+                                                                break;
+                                                            }
+                                                            value = bodyPart.Result;
+                                                        }
                                                     }
                                                 }
                                             }
-                                        }
 
-                                        // error
-                                        if (value == null && !parameter.optional)
+                                            // error
+                                            if (value == null && !parameter.optional)
+                                            {
+                                                AventusLogger.Instance.LogError("Can't find the parameter " + parameter.name + " for http request " + url + "(" + context.Request.Method + ")");
+                                            }
+                                            param[parameter.positionCSharp] = value;
+                                        }
+                                    }
+                                    else
+                                    {
+                                        string value = match.Groups[parameter.positionUrl + 1].Value;
+                                        try
                                         {
-                                            AventusLogger.Instance.LogError("Can't find the parameter " + parameter.name + " for http request " + url + "(" + context.Request.Method + ")");
+                                            param[parameter.positionCSharp] = System.Convert.ChangeType(value, parameter.type);
                                         }
-                                        param[parameter.positionCSharp] = value;
-                                    }
-                                }
-                                else
-                                {
-                                    string value = match.Groups[parameter.positionUrl + 1].Value;
-                                    try
-                                    {
-                                        param[parameter.positionCSharp] = System.Convert.ChangeType(value, parameter.type);
-                                    }
-                                    catch (Exception)
-                                    {
-                                        param[parameter.positionCSharp] = Form.Tools.DefaultValue(parameter.type);
-                                    }
+                                        catch (Exception)
+                                        {
+                                            param[parameter.positionCSharp] = Form.Tools.DefaultValue(parameter.type);
+                                        }
 
+                                    }
                                 }
                             }
+
+
+                            context.Items["routerResolve"] = routerResolve;
+                            return routerResolve;
                         }
-
-
-                        RouterResolve routerResolve = new RouterResolve(routerInfo, param);
-                        context.Items["routerResolve"] = routerResolve;
-                        return routerResolve;
+                        catch
+                        {
+                            routerResolve.Body?.DeleteTemporaryFiles();
+                            throw;
+                        }
                     }
                 }
             }
@@ -545,7 +564,12 @@ namespace AventusSharp.Routes
                 }
                 if (!canContinue)
                 {
-                    AventusContextScope = null;
+                    return;
+                }
+
+                if (routerResolve.BodyError is { } bodyError)
+                {
+                    await new Json(bodyError, 422).send(aventusContext, routerInfo.router);
                     return;
                 }
 
@@ -564,7 +588,6 @@ namespace AventusSharp.Routes
                         if (!routerInfo.action.ReturnType.IsGenericType)
                         {
                             aventusContext.Response.StatusCode = 204;
-                            AventusContextScope = null;
                             return;
                         }
                         o = ((dynamic)task).Result;
@@ -600,7 +623,11 @@ namespace AventusSharp.Routes
                 VoidWithError error = new() { Errors = [routeError] };
                 await new Json(error, code).send(aventusContext);
             }
-            AventusContextScope = null;
+            finally
+            {
+                AventusContextScope = null;
+                routerResolve.Body?.DeleteTemporaryFiles();
+            }
         }
 
 

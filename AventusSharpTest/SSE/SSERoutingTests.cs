@@ -150,13 +150,13 @@ public sealed class SSERoutingTests
     }
 
     [Test]
-    public void Open_callback_failure_still_closes_and_removes_the_connection()
+    public async Task Open_callback_failure_still_closes_and_removes_the_connection()
     {
         TestSseEndPoint.ThrowOnOpen = true;
         var context = CreateContext(CancellationToken.None);
 
-        Assert.DoesNotThrowAsync(async () =>
-            await SSEMiddleware.OnRequest(context, () => Task.CompletedTask));
+        await Assert.DoesNotThrowAsync(() =>
+            SSEMiddleware.OnRequest(context, () => Task.CompletedTask));
 
         Assert.Multiple(() =>
         {
@@ -180,7 +180,7 @@ public sealed class SSERoutingTests
 
         cancellation.Cancel();
 
-        Assert.DoesNotThrowAsync(async () => await request);
+        await Assert.DoesNotThrowAsync(() => request);
         Assert.Multiple(() =>
         {
             Assert.That(TestSseEndPoint.CloseCount, Is.EqualTo(1));

@@ -2,7 +2,7 @@
   "profiles": {
     "CSharpToTypescript": {
       "commandName": "Project",
-      "commandLineArgs": "C:\\Users\\maxime.betrisey\\Desktop\\test2\\aventus.sharp.avt"
+      "commandLineArgs": "C:\\Users\\maxim\\Documents\\ChatGPT\\Skills\\Communication\\aventus.sharp.avt"
     },
     "WSL": {
       "commandName": "WSL2",

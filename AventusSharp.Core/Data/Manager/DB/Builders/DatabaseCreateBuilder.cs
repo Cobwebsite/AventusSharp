@@ -33,7 +33,7 @@ namespace AventusSharp.Data.Manager.DB.Builders
 
     }
 
-    public class DatabaseCreateBuilder<T> : ICreateBuilder<T> where T : IStorable
+    public class DatabaseCreateBuilder<T> : ICreateBuilder<T> where T : IStorableEntity
     {
         public IDBStorage Storage { get; private set; }
         public IGenericDM DM { get; private set; }

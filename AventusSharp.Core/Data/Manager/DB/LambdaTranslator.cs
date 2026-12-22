@@ -493,6 +493,27 @@ namespace AventusSharp.Data.Manager.DB
 
         protected override Expression VisitBinary(BinaryExpression b)
         {
+            if (b.NodeType is ExpressionType.Equal or ExpressionType.NotEqual
+                && (GetDirectQueryMember(b.Left) as ITableMemberInfoSqlLinkSingle
+                    ?? GetDirectQueryMember(b.Right) as ITableMemberInfoSqlLinkSingle)?.TableLinked is { } linked
+                && linked.KeyMembers.Count > 1
+                && b.Left.Type == b.Right.Type
+                && b.Left is not ConstantExpression { Value: null }
+                && b.Right is not ConstantExpression { Value: null })
+            {
+                Expression? comparison = null;
+                foreach (var key in linked.KeyMembers)
+                {
+                    var left = Expression.PropertyOrField(b.Left, key.Name);
+                    var right = Expression.PropertyOrField(b.Right, key.Name);
+                    var part = Expression.MakeBinary(b.NodeType, left, right);
+                    comparison = comparison == null ? part : b.NodeType == ExpressionType.Equal
+                        ? Expression.AndAlso(comparison, part)
+                        : Expression.OrElse(comparison, part);
+                }
+                return Visit(comparison!);
+            }
+
             IWhereRootGroup? currentGroupSave = currentGroup;
             WhereGroup newGroup = new();
             AddToParentGroup(newGroup);
@@ -917,6 +938,11 @@ namespace AventusSharp.Data.Manager.DB
                             AddToParentGroup(new WhereGroupConstantString(date.ToString()));
                             break;
                         }
+                        else if (c.Value is Guid guid)
+                        {
+                            AddToParentGroup(new WhereGroupConstantString(guid.ToString("D")));
+                            break;
+                        }
                         else if (c.Value is TimeSpan time)
                         {
                             AddToParentGroup(new WhereGroupConstantString(time.ToString("c")));
@@ -1270,8 +1296,10 @@ namespace AventusSharp.Data.Manager.DB
                 if (
                     node.Arguments.Count != 1 ||
                     !TryEvaluateValue(node.Arguments[0], out object? linked) ||
-                    linked is not IStorable linkedItem ||
-                    linkedItem.Id <= 0
+                    linked is not IStorableEntity linkedItem ||
+                    linkedItem.UntypedKey is int id && id <= 0 ||
+                    linkedItem.UntypedKey is Guid uuid && uuid == Guid.Empty ||
+                    linkedItem.UntypedKey is string text && text.Length == 0
                 )
                     throw new NotSupportedException("A many-to-many Contains query requires a persisted linked item.");
 
@@ -1290,7 +1318,7 @@ namespace AventusSharp.Data.Manager.DB
                 {
                     Link = link,
                     OwnerAlias = databaseBuilder.InfoByPath[""].Alias,
-                    LinkedId = linkedItem.Id
+                    LinkedId = linkedItem.UntypedKey
                 });
                 return node;
             }
@@ -1311,6 +1339,8 @@ namespace AventusSharp.Data.Manager.DB
                 typeof(List<float?>),
                 typeof(List<string>),
                 typeof(List<string?>),
+                typeof(List<Guid>),
+                typeof(List<Guid?>),
                 typeof(List<bool>),
                 typeof(List<bool?>),
                 typeof(List<Datetime>),

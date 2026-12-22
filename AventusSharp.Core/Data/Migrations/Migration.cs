@@ -133,7 +133,7 @@ public abstract class Migration : IMigration
     }
     public abstract void Up();
 
-    private MigrationModel<T> GetOrCreateModel<T>() where T : IStorable
+    private MigrationModel<T> GetOrCreateModel<T>() where T : IStorableEntity
     {
         string fullName = typeof(T).FullName ?? "";
         if (!models.ContainsKey(fullName))
@@ -148,25 +148,25 @@ public abstract class Migration : IMigration
         }
         throw new Exception("Impossible");
     }
-    public MigrationModel<T> CreateModel<T>() where T : IStorable
+    public MigrationModel<T> CreateModel<T>() where T : IStorableEntity
     {
         var result = GetOrCreateModel<T>();
         result.ChangeModelAction(MigrationModelAction.Create);
         return result;
     }
-    public MigrationModel<T> RenameModel<T>(string oldName) where T : IStorable
+    public MigrationModel<T> RenameModel<T>(string oldName) where T : IStorableEntity
     {
         var result = GetOrCreateModel<T>();
         result.ChangeModelAction(MigrationModelAction.Update);
         ((IMigrationModel)result).OldName = oldName;
         return result;
     }
-    public void DeleteModel<T>() where T : IStorable
+    public void DeleteModel<T>() where T : IStorableEntity
     {
         var result = GetOrCreateModel<T>();
         result.ChangeModelAction(MigrationModelAction.Delete);
     }
-    public MigrationModel<T> SelectModel<T>() where T : IStorable
+    public MigrationModel<T> SelectModel<T>() where T : IStorableEntity
     {
         var result = GetOrCreateModel<T>();
         return result;

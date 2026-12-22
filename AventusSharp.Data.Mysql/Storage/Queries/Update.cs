@@ -1,4 +1,5 @@
-﻿using AventusSharp.Data.Manager;
+﻿using AventusSharp.Data.Storage.Relational;
+using AventusSharp.Data.Manager;
 using AventusSharp.Data.Manager.DB;
 using AventusSharp.Data.Manager.DB.Builders;
 using AventusSharp.Data.Storage.Default;
@@ -14,7 +15,7 @@ namespace AventusSharp.Data.Storage.Mysql.Queries
 {
     public class Update
     {
-        public static DatabaseUpdateBuilderInfo PrepareSQL<X>(DatabaseUpdateBuilder<X> updateBuilder, MySQLStorage storage) where X : IStorable
+        public static DatabaseUpdateBuilderInfo PrepareSQL<X>(DatabaseUpdateBuilder<X> updateBuilder, MySQLStorage storage) where X : IStorableEntity
         {
             DatabaseUpdateBuilderInfo result = new DatabaseUpdateBuilderInfo("");
             DatabaseBuilderInfo mainInfo = updateBuilder.InfoByPath[""];
@@ -44,6 +45,16 @@ namespace AventusSharp.Data.Storage.Mysql.Queries
                             result.ToCheckBefore.Add(member.Key);
                         }
                     }
+                    if (member.Key is ITableMemberInfoSqlLinkSingle single && RelationalLinkKeys.IsComposite(single))
+                    {
+                        foreach (var parameter in RelationalLinkKeys.ForeignKeyParameters(member.Key, member.Value.Alias + "_", membersList))
+                        {
+                            fields.Add(storage.QuoteIdentifier(parameter.MembersList.Last().SqlName) + " = @" + parameter.Name);
+                            paramsInfosGrab.Add(parameter);
+                        }
+                        continue;
+                    }
+
                     if (member.Key is ITableMemberInfoSqlWritable writable)
                     {
                         string alias = member.Value.Alias;
@@ -60,6 +71,10 @@ namespace AventusSharp.Data.Storage.Mysql.Queries
                         });
                         fields.Add(alias + "." + storage.QuoteIdentifier(member.Key.SqlName) + " = @" + name);
                     }
+                    else if (member.Key is ITableMemberInfoSqlLinkMultiple composite && RelationalLinkKeys.IsComposite(composite))
+                    {
+                        result.CompositeCollections.Add(member.Key);
+                    }
                     else if (member.Key is ITableMemberInfoSqlLinkMultiple memberNM)
                     {
                         string? intermediateTableName = memberNM.TableIntermediateName;
@@ -72,7 +87,7 @@ namespace AventusSharp.Data.Storage.Mysql.Queries
                         DatabaseUpdateBuilderInfoQuery deleteQuery = new DatabaseUpdateBuilderInfoQuery(sqlDeleteNM, new List<ParamsInfo>(), new List<ParamsInfo>() {
                             new ParamsInfo()
                             {
-                                DbType = DbType.Int32,
+                                DbType = primary.SqlType,
                                 FctMethodCall = WhereGroupFctEnum.ListContains,
                                 Name = memberNM.TableIntermediateKey1 ?? "",
                                 MembersList = new List<TableMemberInfoSql>() { member.Key.TableInfo.Primary }
@@ -124,7 +139,7 @@ namespace AventusSharp.Data.Storage.Mysql.Queries
                     {
                         continue;
                     }
-                    joins.Add("LEFT OUTER JOIN " + storage.QuoteIdentifier(databaseQueryBuilderInfo.TableInfo.SqlTableName) + " " + databaseQueryBuilderInfo.Alias + " ON " + baseInfo.Alias + "." + storage.QuoteIdentifier(tableMemberInfo.SqlName) + "=" + databaseQueryBuilderInfo.Alias + "." + storage.QuoteIdentifier(databaseQueryBuilderInfo.TableInfo.Primary?.SqlName ?? ""));
+                    joins.Add("LEFT OUTER JOIN " + storage.QuoteIdentifier(databaseQueryBuilderInfo.TableInfo.SqlTableName) + " " + databaseQueryBuilderInfo.Alias + " ON " + RelationalLinkKeys.Join(storage, tableMemberInfo, databaseQueryBuilderInfo.TableInfo, baseInfo.Alias, databaseQueryBuilderInfo.Alias));
                     membersList.Add(tableMemberInfo);
                     loadInfo(databaseQueryBuilderInfo, membersList);
                     membersList.Remove(tableMemberInfo);
@@ -154,17 +169,13 @@ namespace AventusSharp.Data.Storage.Mysql.Queries
             DatabaseUpdateBuilderInfoQuery resultTemp = new(sql, updateBuilder.WhereParamsInfo.Values.ToList(), paramsInfosGrab);
 
 
-            KeyValuePair<TableMemberInfoSql?, string> pair = updateBuilder.InfoByPath[""].GetTableMemberInfoAndAlias(TypeTools.GetMemberName((IStorable i) => i.Id));
-            if (pair.Key == null)
-            {
-                throw new Exception("Can't find Id... 0_o");
-            }
-            string idField = pair.Value + "." + storage.QuoteIdentifier(pair.Key.SqlName);
+            string idField = string.Join(", ", mainInfo.TableInfo.KeyMembers
+                .Select(member => mainInfo.Alias + "." + storage.QuoteIdentifier(member.SqlName)));
             result.QuerySql = "SELECT " + idField + " FROM " + storage.QuoteIdentifier(mainInfo.TableInfo.SqlTableName) + " " + mainInfo.Alias + joinTxt + whereTxt;
 
 
             result.Queries.AddRange(updateBefore);
-            result.Queries.Add(resultTemp);
+            if (fields.Count > 0) result.Queries.Add(resultTemp);
             result.Queries.AddRange(updateAfter);
             updateBuilder.UpdateParamsInfo = paramsInfosGrab.ToDictionary(p => p.Name, p => p);
 

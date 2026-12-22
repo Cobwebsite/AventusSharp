@@ -471,6 +471,10 @@ namespace AventusSharp.WebSocket
                     {
                         urlPattern = urlPattern.Replace(match.Value, "([0-9]+)");
                     }
+                    else if (@params[value].type == typeof(Guid))
+                    {
+                        urlPattern = urlPattern.Replace(match.Value, "([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})");
+                    }
                     else if (@params[value].type == typeof(string))
                     {
                         urlPattern = urlPattern.Replace(match.Value, "([^/]+)");

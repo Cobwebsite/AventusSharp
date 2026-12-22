@@ -32,7 +32,7 @@ namespace AventusSharp.Data.Manager.DB.Builders
     }
 
 
-    public class DatabaseQueryBuilder<T> : DatabaseGenericBuilder<T>, IQueryBuilder<T>, ILambdaTranslatable, IQuerySqlCache where T : IStorable
+    public class DatabaseQueryBuilder<T> : DatabaseGenericBuilder<T>, IQueryBuilder<T>, ILambdaTranslatable, IQuerySqlCache where T : IStorableEntity
     {
         public void InvalidateSql() => info = null;
         internal bool SuppressCacheRegistration { get; private set; }
@@ -67,6 +67,10 @@ namespace AventusSharp.Data.Manager.DB.Builders
         public DatabaseQueryBuilder(IDBStorage storage, IGenericDM DM) : base(storage, DM)
         {
 
+        }
+
+        internal DatabaseQueryBuilder(TableInfo table, IDBStorage storage, IGenericDM DM) : base(table, storage, DM)
+        {
         }
 
         public async Task<List<T>> Run()
@@ -196,7 +200,7 @@ namespace AventusSharp.Data.Manager.DB.Builders
                     {
                         // Fetch the selected rows again with the requested projection.
                         // The evaluation-only fields must not leak into the result.
-                        List<int> selectedIds = result.Result.Select(item => item.Id).ToList();
+                        List<object> selectedKeys = result.Result.Select(item => item.UntypedKey).ToList();
                         foreach (LambdaExpression ignored in ignoredProjection)
                         {
                             IgnoreGeneric(ignored, record: false);
@@ -207,9 +211,9 @@ namespace AventusSharp.Data.Manager.DB.Builders
                         result.Errors.AddRange(projected.Errors);
                         if (projected.Success && projected.Result != null)
                         {
-                            ILookup<int, T> byId = projected.Result.ToLookup(item => item.Id);
-                            result.Result = selectedIds
-                                .Select(id => byId[id].FirstOrDefault())
+                            ILookup<object, T> byKey = projected.Result.ToLookup(item => item.UntypedKey);
+                            result.Result = selectedKeys
+                                .Select(key => byKey[key].FirstOrDefault())
                                 .Where(item => item != null)
                                 .Select(item => item!)
                                 .ToList();

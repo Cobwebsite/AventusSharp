@@ -32,7 +32,8 @@ internal sealed class ProjectManager
             foreach (var tree in sourceCompilation.SyntaxTrees)
                 SyntaxTreeCompilations[tree] = sourceCompilation;
         }
-        var storable = compilation.GetTypeByMetadataName("AventusSharp.Data.IStorable")
+        var storable = compilation.GetTypeByMetadataName("AventusSharp.Data.IStorableEntity")
+            ?? compilation.GetTypeByMetadataName("AventusSharp.Data.IStorable")
             ?? throw new InvalidOperationException("IStorable est introuvable dans le projet source.");
         var noExport = compilation.GetTypeByMetadataName("AventusSharp.Tools.Attributes.NoExport");
         var export = compilation.GetTypeByMetadataName("AventusSharp.Tools.Attributes.Export");
@@ -164,18 +165,22 @@ internal sealed class ProjectManager
 
     private static async Task<string> RunExportInfo(ProjectConfig config)
     {
-        using var process = Process.Start(new ProcessStartInfo("dotnet")
+        ProcessStartInfo startInfo = new("dotnet")
         {
-            ArgumentList = { "run", "--project", config.CsProj, "--", "--export-info" },
+            ArgumentList = { "run", "--project", config.CsProj, "--framework", config.TargetFramework!, "--", "--export-info" },
             RedirectStandardOutput = true,
             RedirectStandardError = true,
             UseShellExecute = false
-        }) ?? throw new InvalidOperationException("Impossible de lancer le projet source.");
+        };
+        startInfo.Environment.Remove("MSBUILD_EXE_PATH");
+        startInfo.Environment.Remove("MSBuildExtensionsPath");
+        startInfo.Environment.Remove("MSBuildSDKsPath");
+        using var process = Process.Start(startInfo) ?? throw new InvalidOperationException("Impossible de lancer le projet source.");
         var output = process.StandardOutput.ReadToEndAsync();
         var error = process.StandardError.ReadToEndAsync();
         await process.WaitForExitAsync();
         if (process.ExitCode != 0)
-            throw new InvalidOperationException("Export des routes compilées impossible : " + await error);
+            throw new InvalidOperationException("Export des routes compilées impossible : " + await output + Environment.NewLine + await error);
         return await output;
     }
 

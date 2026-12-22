@@ -1,4 +1,5 @@
-﻿using AventusSharp.Data.Manager.DB;
+﻿using AventusSharp.Data.Storage.Relational;
+using AventusSharp.Data.Manager.DB;
 using AventusSharp.Data.Manager.DB.Builders;
 using AventusSharp.Data.Storage.Default;
 using AventusSharp.Data.Storage.Default.TableMember;
@@ -9,7 +10,7 @@ namespace AventusSharp.Data.Storage.Mysql.Queries
 
     internal class Create
     {
-        public static DatabaseCreateBuilderInfo PrepareSQL<X>(DatabaseCreateBuilder<X> createBuilder) where X : IStorable
+        public static DatabaseCreateBuilderInfo PrepareSQL<X>(DatabaseCreateBuilder<X> createBuilder) where X : IStorableEntity
         {
             var storage = createBuilder.Storage;
             DatabaseCreateBuilderInfo result = new();
@@ -19,7 +20,7 @@ namespace AventusSharp.Data.Storage.Mysql.Queries
                 List<ParamsInfo> paramsInfos = new();
                 List<string> columns = new();
                 List<string> values = new();
-                bool hasPrimaryResult = tableInfo.Parent == null;
+                bool hasPrimaryResult = tableInfo.Parent == null && tableInfo.Primary?.IsAutoIncrement == true;
                 ParamsInfo? primaryToSet = null;
                 List<DatabaseCreateBuilderInfoQuery> createAfter = new List<DatabaseCreateBuilderInfoQuery>();
                 foreach (TableMemberInfoSql member in tableInfo.Members)
@@ -38,6 +39,17 @@ namespace AventusSharp.Data.Storage.Mysql.Queries
                     }
 
 
+                    if (member is ITableMemberInfoSqlLinkSingle single && RelationalLinkKeys.IsComposite(single))
+                    {
+                        foreach (var parameter in RelationalLinkKeys.ForeignKeyParameters(member, "", []))
+                        {
+                            columns.Add(storage.QuoteIdentifier(parameter.Name));
+                            values.Add("@" + parameter.Name);
+                            paramsInfos.Add(parameter);
+                        }
+                        continue;
+                    }
+
                     if (member is ITableMemberInfoSqlWritable memberBasic)
                     {
                         ParamsInfo paramsInfo = new()
@@ -47,7 +59,7 @@ namespace AventusSharp.Data.Storage.Mysql.Queries
                             TypeLvl0 = tableInfo.Type,
                             MembersList = new List<TableMemberInfoSql>() { member }
                         };
-                        if (!hasPrimaryResult && member.IsPrimary)
+                        if (tableInfo.Parent != null && member.IsPrimary)
                         {
                             primaryToSet = paramsInfo;
                         }
@@ -58,7 +70,7 @@ namespace AventusSharp.Data.Storage.Mysql.Queries
                         columns.Add(storage.QuoteIdentifier(member.SqlName));
                         values.Add("@" + member.SqlName);
                     }
-                    else if (member is ITableMemberInfoSqlLinkMultiple memberNM)
+                    else if (member is ITableMemberInfoSqlLinkMultiple memberNM && !RelationalLinkKeys.IsComposite(memberNM))
                     {
                         string? intermediateTableName = memberNM.TableIntermediateName;
                         if (!(member.TableInfo.Primary is ITableMemberInfoSqlWritable primary))

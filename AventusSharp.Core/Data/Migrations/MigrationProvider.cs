@@ -57,7 +57,7 @@ public interface IMigrationProvider
     Task<VoidWithError> Save(string name);
     Task BeforeUp(VoidWithError voidWithError);
     Task AfterUp(VoidWithError voidWithError);
-    Task<VoidWithError> ApplyMigration<X>(IMigrationModel model) where X : notnull, IStorable;
+    Task<VoidWithError> ApplyMigration<X>(IMigrationModel model) where X : notnull, IStorableEntity;
 
 }
 public abstract class MigrationProvider : IMigrationProvider
@@ -67,7 +67,7 @@ public abstract class MigrationProvider : IMigrationProvider
     public abstract Task<VoidWithError> Save(string name);
     public abstract Task BeforeUp(VoidWithError voidWithError);
     public abstract Task AfterUp(VoidWithError voidWithError);
-    public abstract Task<VoidWithError> ApplyMigration<X>(IMigrationModel model) where X : notnull, IStorable;
+    public abstract Task<VoidWithError> ApplyMigration<X>(IMigrationModel model) where X : notnull, IStorableEntity;
 
     protected void InitMigrationTableDM()
     {

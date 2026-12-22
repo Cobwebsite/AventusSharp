@@ -1,3 +1,4 @@
+using AventusSharp.Data.Storage.Relational;
 using System.Collections.Generic;
 using System.Data;
 using AventusSharp.Data.Manager.DB;
@@ -9,11 +10,11 @@ namespace AventusSharp.Data.Storage.Mssql.Queries;
 
 internal class Delete
 {
-    public static void LoadMembers<X>(DatabaseDeleteBuilder<X> deleteBuilder, TableInfo table) where X : IStorable
+    public static void LoadMembers<X>(DatabaseDeleteBuilder<X> deleteBuilder, TableInfo table) where X : IStorableEntity
     {
 
     }
-    public static DatabaseDeleteBuilderInfo PrepareSQL<X>(DatabaseDeleteBuilder<X> deleteBuilder, MsSqlStorage storage) where X : IStorable
+    public static DatabaseDeleteBuilderInfo PrepareSQL<X>(DatabaseDeleteBuilder<X> deleteBuilder, MsSqlStorage storage) where X : IStorableEntity
     {
         DatabaseDeleteBuilderInfo result = new DatabaseDeleteBuilderInfo("");
         DatabaseBuilderInfo mainInfo = deleteBuilder.InfoByPath[""];
@@ -24,7 +25,7 @@ internal class Delete
         {
             foreach (TableMemberInfoSql memberInfo in table.Members)
             {
-                if (memberInfo is ITableMemberInfoSqlLinkMultiple multiple)
+                if (memberInfo is ITableMemberInfoSqlLinkMultiple multiple && !RelationalLinkKeys.IsComposite(multiple))
                 {
                     string key = multiple.TableIntermediateKey1 ?? "";
                     string sql = "DELETE FROM " + storage.QuoteIdentifier(multiple.TableIntermediateName ?? "") + " WHERE " + storage.QuoteIdentifier(key) + "=@" + key;
@@ -33,7 +34,7 @@ internal class Delete
                                 multiple.TableIntermediateKey1 ?? "", 
                                 // the value will be set inside the DefaultDBStorage
                                 new ParamsInfo() {
-                                    DbType = DbType.Int32,
+                                    DbType = memberInfo.TableInfo.Primary?.QueryDbType ?? DbType.Int32,
                                     FctMethodCall = WhereGroupFctEnum.ListContains,
                                     Name = key,
                                 }

@@ -26,13 +26,14 @@ namespace AventusSharp.Data.Storage.Default
         VoidWithError CreateLinks();
         VoidWithDataError AddPyramid(PyramidInfo pyramid);
         TableInfo? GetTableInfo(Type type);
-        Task<ResultWithError<List<X>>> QueryFromBuilder<X>(DatabaseQueryBuilder<X> queryBuilder) where X : IStorable;
-        Task<VoidWithError> QueryStreamFromBuilder<X>(DatabaseQueryBuilder<X> queryBuilder, Func<X, Task<VoidWithError>> action) where X : IStorable;
-        Task<ResultWithError<bool>> ExistFromBuilder<X>(DatabaseExistBuilder<X> queryBuilder) where X : IStorable;
-        Task<VoidWithError> BulkCreateFromBuilder<X>(DatabaseCreateBuilder<X> queryBuilder, List<X> items, BulkCreateOptions? options = null) where X : IStorable;
-        Task<VoidWithError> CreateFromBuilder<X>(DatabaseCreateBuilder<X> queryBuilder, X item) where X : IStorable;
+        Task<ResultWithError<List<X>>> QueryFromBuilder<X>(DatabaseQueryBuilder<X> queryBuilder) where X : IStorableEntity;
+        Task<VoidWithError> QueryStreamFromBuilder<X>(DatabaseQueryBuilder<X> queryBuilder, Func<X, Task<VoidWithError>> action) where X : IStorableEntity;
+        Task<ResultWithError<bool>> ExistFromBuilder<X>(DatabaseExistBuilder<X> queryBuilder) where X : IStorableEntity;
+        Task<VoidWithError> BulkCreateFromBuilder<X>(DatabaseCreateBuilder<X> queryBuilder, List<X> items, BulkCreateOptions? options = null) where X : IStorableEntity;
+        Task<VoidWithError> CreateFromBuilder<X>(DatabaseCreateBuilder<X> queryBuilder, X item) where X : IStorableEntity;
         Task<ResultWithError<List<int>>> UpdateFromBuilder<X>(DatabaseUpdateBuilder<X> queryBuilder, X item) where X : IStorable;
-        Task<VoidWithError> DeleteFromBuilder<X>(DatabaseDeleteBuilder<X> queryBuilder, List<X> elementsToDelete) where X : IStorable;
+        Task<ResultWithError<List<object>>> UpdateKeysFromBuilder<X>(DatabaseUpdateBuilder<X> queryBuilder, X item) where X : IStorableEntity;
+        Task<VoidWithError> DeleteFromBuilder<X>(DatabaseDeleteBuilder<X> queryBuilder, List<X> elementsToDelete) where X : IStorableEntity;
         Task<VoidWithError> CreateTable(PyramidInfo pyramid, bool force);
         Task<ResultWithError<bool>> TableExist(PyramidInfo pyramid);
         Task<ResultWithError<bool>> TableExist(string table);
@@ -58,7 +59,7 @@ namespace AventusSharp.Data.Storage.Default
 
         abstract IMigrationProvider GetMigrationProvider();
 
-        void LoadAllTableFieldsQuery<X>(TableInfo tableInfo, string alias, DatabaseBuilderInfo baseInfo, List<string> path, List<Type> types, DatabaseGenericBuilder<X> queryBuilder) where X : IStorable;
+        void LoadAllTableFieldsQuery<X>(TableInfo tableInfo, string alias, DatabaseBuilderInfo baseInfo, List<string> path, List<Type> types, DatabaseGenericBuilder<X> queryBuilder) where X : IStorableEntity;
 
         Task<VoidWithError> Execute(string sql, string callerPath = "", int callerNo = 0);
         Task<VoidWithError> Execute(DbCommand command, Dictionary<string, object?> parameters, string callerPath = "", int callerNo = 0);

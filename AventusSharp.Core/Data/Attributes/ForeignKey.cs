@@ -4,7 +4,7 @@ namespace AventusSharp.Data.Attributes
 {
 
     /**
-     * Use it to add a link to your database (works only on int)
+     * Use it to add a link to your database using the referenced primary key.
      */
     [AttributeUsage(AttributeTargets.Field | AttributeTargets.Property)]
     public class ForeignKey : Attribute
@@ -17,10 +17,10 @@ namespace AventusSharp.Data.Attributes
     }
 
     /**
-     * Use it to add a link to your database (works only on int)
+     * Use it to add a link to your database using the referenced primary key.
      */
     [AttributeUsage(AttributeTargets.Field | AttributeTargets.Property)]
-    public class ForeignKey<T> : ForeignKey where T : IStorable
+    public class ForeignKey<T> : ForeignKey where T : IStorableEntity
     {
         public ForeignKey() : base(typeof(T))
         {

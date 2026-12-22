@@ -28,7 +28,7 @@ namespace AventusSharp.Data.Manager
         {
             return dms.Select(v => v.GetType()).ToList();
         }
-        public static IGenericDM Get<U>() where U : IStorable
+        public static IGenericDM Get<U>() where U : IStorableEntity
         {
             return Get(typeof(U));
         }
@@ -40,7 +40,7 @@ namespace AventusSharp.Data.Manager
             }
             throw new DataError(DataErrorCode.DMNotExist, AventusTranslations.Get(AventusMessageKeys.Data.ManagerNotFound, U.Name)).GetException();
         }
-        public static ResultWithError<IGenericDM> GetWithError<U>() where U : IStorable
+        public static ResultWithError<IGenericDM> GetWithError<U>() where U : IStorableEntity
         {
             return GetWithError(typeof(U));
         }
@@ -78,7 +78,7 @@ namespace AventusSharp.Data.Manager
         }
 
     }
-    public abstract class GenericDM<T, U> : IGenericDM<U> where T : IGenericDM<U>, new() where U : notnull, IStorable
+    public abstract class GenericDM<T, U> : IGenericDM<U> where T : IGenericDM<U>, new() where U : notnull, IStorableEntity
     {
         #region singleton
         private static readonly Mutex mutexGetInstance = new();

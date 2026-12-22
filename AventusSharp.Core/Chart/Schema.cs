@@ -432,6 +432,9 @@ public class DiagramField
     [JsonProperty(PropertyName = "primaryKey")]
     public bool PrimaryKey { get; set; }
 
+    [JsonProperty(PropertyName = "keyType", NullValueHandling = NullValueHandling.Ignore)]
+    public string? KeyType { get; set; }
+
     [JsonProperty(PropertyName = "unique")]
     public bool Unique { get; set; }
 

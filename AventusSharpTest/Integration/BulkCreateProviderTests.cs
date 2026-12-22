@@ -1,6 +1,7 @@
 using AventusSharp.Data;
 using AventusSharp.Data.Attributes;
 using AventusSharp.Data.Manager;
+using AventusSharp.Data.Manager.DB;
 using AventusSharp.Data.Manager.DB.Builders;
 using AventusSharp.Data.Storage.Default;
 using AventusSharpTest.Integration.Containers;
@@ -13,6 +14,92 @@ namespace AventusSharpTest.Integration;
 [NonParallelizable]
 public sealed class BulkCreateProviderTests
 {
+    private interface IProviderUuidRecord
+    {
+        string Name { get; set; }
+    }
+
+    [ManualInit]
+    private sealed class SqliteUuidRecord : StorableGuid<SqliteUuidRecord>, IProviderUuidRecord
+    {
+        public string Name { get; set; } = "";
+    }
+
+    [ManualInit]
+    private sealed class MysqlUuidRecord : StorableGuid<MysqlUuidRecord>, IProviderUuidRecord
+    {
+        public string Name { get; set; } = "";
+    }
+
+    [ManualInit]
+    private sealed class PostgreSqlUuidRecord : StorableGuid<PostgreSqlUuidRecord>, IProviderUuidRecord
+    {
+        public string Name { get; set; } = "";
+    }
+
+    [ManualInit]
+    private sealed class SqlServerUuidRecord : StorableGuid<SqlServerUuidRecord>, IProviderUuidRecord
+    {
+        public string Name { get; set; } = "";
+    }
+
+    [TestCase("SQLite")]
+    [TestCase("MySQL")]
+    [TestCase("PostgreSQL")]
+    [TestCase("SQLServer")]
+    public async Task Uuid_primary_key_round_trips_on_each_provider(string kind)
+    {
+        var storage = kind == "SQLite" ? IntegrationEnvironment.Storage : Storage(kind);
+        await (kind switch
+        {
+            "SQLite" => VerifyUuidCrud<SqliteUuidRecord>(storage),
+            "MySQL" => VerifyUuidCrud<MysqlUuidRecord>(storage),
+            "PostgreSQL" => VerifyUuidCrud<PostgreSqlUuidRecord>(storage),
+            _ => VerifyUuidCrud<SqlServerUuidRecord>(storage)
+        });
+    }
+
+    private static async Task VerifyUuidCrud<T>(IDBStorage storage) where T : class, IProviderUuidRecord, IStorableGuid, new()
+    {
+        PyramidInfo pyramid = new(typeof(StorableGuid<T>), new())
+        {
+            isForceInherit = true,
+            children = [new(typeof(T), new())]
+        };
+        var manager = new SimpleDatabaseDM<T>();
+        var configured = await manager.SetConfiguration(pyramid, new DataManagerConfig
+        {
+            DefaultStorage = storage,
+            PreferLocalCache = true
+        });
+        Assert.That(configured.Success, Is.True, IntegrationEnvironment.ErrorMessages(configured.Errors));
+        var table = storage.GetTableInfo(typeof(T));
+        Assert.That(table, Is.Not.Null);
+        await Execute(storage, $"DROP TABLE IF EXISTS {storage.QuoteIdentifier(table!.SqlTableName)}");
+        var createdTable = await storage.CreateTable(pyramid, true);
+        Assert.That(createdTable.Success, Is.True, IntegrationEnvironment.ErrorMessages(createdTable.Errors));
+
+        var item = new T { Name = "initial" };
+        var batch = new T { Name = "batch" };
+        Guid id = item.Id;
+        var created = await manager.CreateWithError(item);
+        Assert.That(created.Success, Is.True, IntegrationEnvironment.ErrorMessages(created.Errors));
+        Assert.That(item.Id, Is.EqualTo(id));
+        var bulk = await manager.BulkCreateWithError([batch, new T()]);
+        Assert.That(bulk.Success, Is.True, IntegrationEnvironment.ErrorMessages(bulk.Errors));
+        var loaded = await manager.GetByKeyWithError<T, Guid>(id);
+        Assert.That(loaded.Result, Is.SameAs(item));
+        item.Name = "updated";
+        var updated = await manager.UpdateWithError(item);
+        Assert.That(updated.Success, Is.True, IntegrationEnvironment.ErrorMessages(updated.Errors));
+        var persisted = await manager.WhereWithErrorNoCache<T>(record => record.Id == id);
+        Assert.That(persisted.Success, Is.True, IntegrationEnvironment.ErrorMessages(persisted.Errors));
+        Assert.That(persisted.Result!.Single().Name, Is.EqualTo("updated"));
+        var deleted = await manager.DeleteWithError(item);
+        Assert.That(deleted.Success, Is.True, IntegrationEnvironment.ErrorMessages(deleted.Errors));
+        Assert.That(await Count(storage, table.SqlTableName), Is.EqualTo(2));
+    }
+
     private static IDBStorage Storage(string kind)
     {
         DatabaseContainers.RequireDocker();

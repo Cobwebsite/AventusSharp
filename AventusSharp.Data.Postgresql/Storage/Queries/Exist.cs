@@ -1,3 +1,4 @@
+using AventusSharp.Data.Storage.Relational;
 using System;
 using System.Collections.Generic;
 using AventusSharp.Data.Manager.DB;
@@ -8,7 +9,7 @@ namespace AventusSharp.Data.Storage.Postgresql.Queries;
 
 public class Exist
 {
-    public static DatabaseExistBuilderInfo PrepareSQL<X>(DatabaseExistBuilder<X> queryBuilder, PostgreSqlStorage storage) where X : IStorable
+    public static DatabaseExistBuilderInfo PrepareSQL<X>(DatabaseExistBuilder<X> queryBuilder, PostgreSqlStorage storage) where X : IStorableEntity
     {
         DatabaseBuilderInfo mainInfo = queryBuilder.InfoByPath[""];
         List<string> fields = new() { "COUNT(*) as nb" };
@@ -24,7 +25,7 @@ public class Exist
                 {
                     continue;
                 }
-                joins.Add("LEFT OUTER JOIN " + storage.QuoteIdentifier(databaseQueryBuilderInfo.TableInfo.SqlTableName) + " " + databaseQueryBuilderInfo.Alias + " ON " + baseInfo.Alias + "." + storage.QuoteIdentifier(tableMemberInfo.SqlName) + "=" + databaseQueryBuilderInfo.Alias + "." + storage.QuoteIdentifier(databaseQueryBuilderInfo.TableInfo.Primary?.SqlName ?? ""));
+                joins.Add("LEFT OUTER JOIN " + storage.QuoteIdentifier(databaseQueryBuilderInfo.TableInfo.SqlTableName) + " " + databaseQueryBuilderInfo.Alias + " ON " + RelationalLinkKeys.Join(storage, tableMemberInfo, databaseQueryBuilderInfo.TableInfo, baseInfo.Alias, databaseQueryBuilderInfo.Alias));
                 path.Add(tableMemberInfo.Name);
                 types.Add(tableMemberInfo.MemberType);
                 loadInfo(databaseQueryBuilderInfo, path, types);

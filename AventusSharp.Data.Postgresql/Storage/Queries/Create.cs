@@ -1,3 +1,4 @@
+﻿using AventusSharp.Data.Storage.Relational;
 
 using System.Collections.Generic;
 using AventusSharp.Data.Manager.DB;
@@ -9,7 +10,7 @@ namespace AventusSharp.Data.Storage.Postgresql.Queries;
 
 internal class Create
 {
-    public static DatabaseCreateBuilderInfo PrepareSQL<X>(DatabaseCreateBuilder<X> createBuilder) where X : IStorable
+    public static DatabaseCreateBuilderInfo PrepareSQL<X>(DatabaseCreateBuilder<X> createBuilder) where X : IStorableEntity
     {
         var storage = createBuilder.Storage;
         DatabaseCreateBuilderInfo result = new();
@@ -19,7 +20,7 @@ internal class Create
             List<ParamsInfo> paramsInfos = new();
             List<string> columns = new();
             List<string> values = new();
-            bool hasPrimaryResult = tableInfo.Parent == null;
+            bool hasPrimaryResult = tableInfo.Parent == null && tableInfo.Primary?.IsAutoIncrement == true;
             ParamsInfo? primaryToSet = null;
             List<DatabaseCreateBuilderInfoQuery> createAfter = new List<DatabaseCreateBuilderInfoQuery>();
             foreach (TableMemberInfoSql member in tableInfo.Members)
@@ -38,6 +39,17 @@ internal class Create
                 }
 
 
+                if (member is ITableMemberInfoSqlLinkSingle single && RelationalLinkKeys.IsComposite(single))
+                {
+                    foreach (var parameter in RelationalLinkKeys.ForeignKeyParameters(member, "", []))
+                    {
+                        columns.Add(storage.QuoteIdentifier(parameter.Name));
+                        values.Add("@" + parameter.Name);
+                        paramsInfos.Add(parameter);
+                    }
+                    continue;
+                }
+
                 if (member is ITableMemberInfoSqlWritable memberBasic)
                 {
                     ParamsInfo paramsInfo = new()
@@ -47,7 +59,7 @@ internal class Create
                         TypeLvl0 = tableInfo.Type,
                         MembersList = new List<TableMemberInfoSql>() { member }
                     };
-                    if (!hasPrimaryResult && member.IsPrimary)
+                    if (tableInfo.Parent != null && member.IsPrimary)
                     {
                         primaryToSet = paramsInfo;
                     }
@@ -58,7 +70,7 @@ internal class Create
                     columns.Add(storage.QuoteIdentifier(member.SqlName));
                     values.Add("@" + member.SqlName);
                 }
-                else if (member is ITableMemberInfoSqlLinkMultiple memberNM)
+                else if (member is ITableMemberInfoSqlLinkMultiple memberNM && !RelationalLinkKeys.IsComposite(memberNM))
                 {
                     string? intermediateTableName = memberNM.TableIntermediateName;
                     if (!(member.TableInfo.Primary is ITableMemberInfoSqlWritable primary))
@@ -90,7 +102,10 @@ internal class Create
 
             }
 
-            string sql = $"INSERT INTO {storage.QuoteIdentifier(tableInfo.SqlTableName)} ({string.Join(",", columns)}) VALUES ({string.Join(",", values)})";
+            string tableName = storage.QuoteIdentifier(tableInfo.SqlTableName);
+            string sql = columns.Count == 0
+                ? $"INSERT INTO {tableName} DEFAULT VALUES"
+                : $"INSERT INTO {tableName} ({string.Join(",", columns)}) VALUES ({string.Join(",", values)})";
 
             if (hasPrimaryResult)
             {

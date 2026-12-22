@@ -88,7 +88,7 @@ namespace AventusSharp.Data.Manager.DB
     {
         public required ITableMemberInfoSqlLinkMultiple Link { get; init; }
         public required string OwnerAlias { get; init; }
-        public required int LinkedId { get; init; }
+        public required object LinkedId { get; init; }
     }
 
     public class WhereGroupSingleBool : IWhereRootGroup
@@ -231,11 +231,11 @@ namespace AventusSharp.Data.Manager.DB
                 }
                 if (valueToSet is IDictionary dictionaryToSet)
                 {
-                    List<int> ids = new();
+                    List<object> ids = new();
                     foreach (object? entry in dictionaryToSet.Values)
                     {
-                        if (entry is IStorable linked) ids.Add(linked.Id);
-                        else if (entry is int linkedId) ids.Add(linkedId);
+                        if (entry is IStorableEntity linked) ids.Add(linked.UntypedKey);
+                        else if (entry is int or Guid or string) ids.Add(entry);
                     }
                     valueToSet = ids;
                 }
@@ -243,31 +243,35 @@ namespace AventusSharp.Data.Manager.DB
                 {
                     bool containsStorable = listToSet
                         .Cast<object?>()
-                        .Any(item => item is IStorable);
+                        .Any(item => item is IStorableEntity);
                     if (containsStorable)
                     {
-                        List<int> ids = new List<int>();
+                        List<object> ids = new();
                         foreach (object? valueUnique in listToSet)
                         {
-                            if (valueUnique is IStorable storable)
+                            if (valueUnique is IStorableEntity storable)
                             {
-                                ids.Add(storable.Id);
+                                ids.Add(storable.UntypedKey);
                             }
-                            else if (valueUnique is int storableId)
+                            else if (valueUnique is int or Guid or string)
                             {
-                                ids.Add(storableId);
+                                ids.Add(valueUnique);
                             }
                         }
                         valueToSet = ids;
                     }
                 }
-                else if (valueToSet is IStorable storable)
+                else if (valueToSet is IStorableEntity storable)
                 {
-                    valueToSet = storable.Id;
+                    valueToSet = storable.UntypedKey;
                 }
                 else if (DbType == DbType.String && valueToSet is char character)
                 {
                     valueToSet = character.ToString();
+                }
+                else if (DbType == DbType.String && valueToSet is Guid guid && QueryTransformMember == null)
+                {
+                    valueToSet = guid.ToString("D");
                 }
                 else if (DbType == DbType.String && valueToSet?.GetType().IsEnum == true)
                 {
@@ -286,6 +290,18 @@ namespace AventusSharp.Data.Manager.DB
                     {
                         valueToSet =
                             QueryTransformMember.TransformQueryValue(valueToSet);
+                    }
+                }
+
+                if (DbType == DbType.String)
+                {
+                    if (valueToSet is Guid uuid)
+                    {
+                        valueToSet = uuid.ToString("D");
+                    }
+                    else if (valueToSet is IList keys)
+                    {
+                        valueToSet = keys.Cast<object?>().Select(key => key is Guid uuidKey ? uuidKey.ToString("D") : key).ToList();
                     }
                 }
 

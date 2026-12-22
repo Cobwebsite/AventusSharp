@@ -1,5 +1,5 @@
-import { Ram, ResultWithError, VoidWithError } from "Aventus@Main:Aventus.package.avt";
-import { Storable } from "../Storable.data.avt";
+import { GenericRam, ResultWithError, VoidWithError } from "Aventus@Main:Aventus.package.avt";
+import { StorableBase } from "../Storable.data.avt";
 import { RamCompletor } from "./RamCompletor.lib.avt";
 import type { StorableRouter } from "../Routes/StorableRouter.lib.avt";
 import type { Request as HttpRequest } from "../generated/Routes/Request/Request.lib.avt";
@@ -7,16 +7,17 @@ import type { Resource } from "../Routes/Response/Resource.lib.avt";
 
 namespace RAM {
     export abstract class RamHttp<
-        Item extends Storable,
+        Item extends StorableBase,
         Request extends HttpRequest | Item = Item,
         ResourceSimple extends Resource | Item = Item,
         ResourceDetails extends ResourceSimple = ResourceSimple,
-    > extends Ram<Item, Request, ResourceSimple, ResourceDetails> {
+        TKey extends number | string = number,
+    > extends GenericRam<TKey, Item, Request, ResourceSimple, ResourceDetails> {
         protected getAllDone: boolean = false;
-        protected routes: StorableRouter<Item, Request, ResourceSimple, ResourceDetails>;
+        protected routes: StorableRouter<Item, Request, ResourceSimple, ResourceDetails, TKey>;
 
 
-        public abstract defineRoutes(): StorableRouter<Item, Request, ResourceSimple, ResourceDetails>;
+        public abstract defineRoutes(): StorableRouter<Item, Request, ResourceSimple, ResourceDetails, TKey>;
 
         protected constructor() {
             super();
@@ -37,7 +38,7 @@ namespace RAM {
             }
             return result;
         }
-        protected override async beforeGetById(id: number): Promise<VoidWithError> {
+        protected override async beforeGetById(id: TKey): Promise<VoidWithError> {
             const result = new VoidWithError();
             if(this.records.has(id)) {
                 return result;
@@ -50,9 +51,9 @@ namespace RAM {
             }
             return result;
         }
-        protected override async beforeGetByIds(ids: number[]): Promise<VoidWithError> {
+        protected override async beforeGetByIds(ids: TKey[]): Promise<VoidWithError> {
             const result = new VoidWithError();
-            let missingIds: number[] = [];
+            let missingIds: TKey[] = [];
             for(let id of ids) {
                 if(!this.records.has(id)) {
                     missingIds.push(id);
@@ -116,7 +117,7 @@ namespace RAM {
             const result: VoidWithError = new VoidWithError();
             if(list.length == 0) return result;
 
-            const ids: number[] = [];
+            const ids: TKey[] = [];
             for(let item of list) {
                 const id = result.extract(() => this.getIdWithError(item));
                 if(id === undefined) return result;

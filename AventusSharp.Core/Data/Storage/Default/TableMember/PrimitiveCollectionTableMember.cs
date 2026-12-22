@@ -40,7 +40,7 @@ public sealed class PrimitiveCollectionTableMember : CustomTableMember
     private static bool IsScalar(Type type)
     {
         type = Nullable.GetUnderlyingType(type) ?? type;
-        if (typeof(IStorable).IsAssignableFrom(type)) return false;
+        if (typeof(IStorableEntity).IsAssignableFrom(type)) return false;
         if (type.IsEnum) return true;
         if (GetDbType(type, null) != null) return true;
         return false;

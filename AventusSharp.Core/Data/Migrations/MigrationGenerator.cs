@@ -63,7 +63,14 @@ public static class MigrationGenerator
 
                 if (field.PrimaryKey)
                 {
-                    chainLines.Add($"AddPrimary(\"{field.Name}\")");
+                    if (field.KeyType == "Guid" || field.KeyType == "string")
+                    {
+                        chainLines.Add($"AddPrimary<{field.KeyType}>(\"{field.Name}\")");
+                    }
+                    else
+                    {
+                        chainLines.Add($"AddPrimary(\"{field.Name}\")");
+                    }
                 }
                 else
                 {
@@ -72,7 +79,12 @@ public static class MigrationGenerator
                     if (referencedTable != null)
                     {
                         string refOptionsStr = FormatRefOptions(field.Nullable);
-                        chainLines.Add($"AddRef<{referencedTable}>(\"{field.Name}\"{refOptionsStr})");
+                        string? keyType = diagram.Tables.FirstOrDefault(t => t.Name == referencedTable)?.Fields
+                            .FirstOrDefault(f => f.PrimaryKey)?.KeyType;
+                        string typeArguments = keyType == "Guid" || keyType == "string"
+                            ? $"{referencedTable}, {keyType}"
+                            : referencedTable;
+                        chainLines.Add($"AddRef<{typeArguments}>(\"{field.Name}\"{refOptionsStr})");
                     }
                     else
                     {

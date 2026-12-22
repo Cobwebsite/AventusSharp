@@ -17,7 +17,7 @@ namespace AventusSharp.Data.Manager.DB.Builders
             Sql = sql;
         }
     }
-    public class DatabaseExistBuilder<T> : DatabaseGenericBuilder<T>, IExistBuilder<T> where T : IStorable
+    public class DatabaseExistBuilder<T> : DatabaseGenericBuilder<T>, IExistBuilder<T> where T : IStorableEntity
     {
         protected override bool SupportsExternalExpressions => true;
 

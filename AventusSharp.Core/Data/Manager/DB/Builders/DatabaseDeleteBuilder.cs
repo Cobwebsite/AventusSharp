@@ -23,7 +23,7 @@ namespace AventusSharp.Data.Manager.DB.Builders
             Sql = sql;
         }
     }
-    public class DatabaseDeleteBuilder<T> : DatabaseGenericBuilder<T>, ILambdaTranslatable, IDeleteBuilder<T> where T : IStorable
+    public class DatabaseDeleteBuilder<T> : DatabaseGenericBuilder<T>, ILambdaTranslatable, IDeleteBuilder<T> where T : IStorableEntity
     {
         private readonly bool NeedDeleteField;
 
@@ -60,22 +60,11 @@ namespace AventusSharp.Data.Manager.DB.Builders
                 {
                     MergeScopeAndWhere();
                 }
-                VoidWithError resultTemp = await Storage.DeleteFromBuilder(this, result.Result);
-                if (resultTemp.Success && DM is IDatabaseDM databaseDM)
+                await result.RunAsync(() => Storage.DeleteFromBuilder(this, result.Result));
+                if (result.Success && NeedDeleteField && DM is IDatabaseDM databaseDM)
                 {
-                    if (NeedDeleteField)
-                    {
-                        result.Result = databaseDM.RemoveRecordsItems(result.Result);
-                    }
+                    result.Result = databaseDM.RemoveRecordsItems(result.Result);
                 }
-                else
-                {
-                    result.Errors.AddRange(resultTemp.Errors);
-                }
-            }
-            else
-            {
-                result.Errors.AddRange(result.Errors);
             }
             DM.PrintErrors(result);
             return result;

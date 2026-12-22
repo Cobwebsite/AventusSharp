@@ -21,6 +21,9 @@ internal class CreateIntermediateTable
             return "";
         }
 
+        if (RelationalLinkKeys.IsComposite(memberMultiple))
+            return RelationalLinkKeys.CreateIntermediateTable(memberMultiple, storage);
+
         TableInfo instance = memberInfo.TableInfo;
         TableInfo? link = memberMultiple.TableLinked;
         

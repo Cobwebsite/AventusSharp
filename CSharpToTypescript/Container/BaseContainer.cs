@@ -259,7 +259,10 @@ namespace CSharpToTypescript.Container
                 if (general != current)
                 {
                     // need to load file
-                    if (!unresolved.Contains(type) && type.GetFullName() != typeof(IStorable).FullName)
+                    if (!unresolved.Contains(type) && type.GetFullName() != typeof(IStorable).FullName
+                        && type.GetFullName() != typeof(IStorableEntity).FullName
+                        && type.GetFullName() != typeof(IStorableGuid).FullName
+                        && type.GetFullName() != typeof(IStorableString).FullName)
                     {
                         unresolved.Add(type);
                     }
@@ -304,7 +307,7 @@ namespace CSharpToTypescript.Container
                 name = "";
             }
             int i = 0;
-            if (type.AllInterfaces.ToList().Find(p => Tools.IsSameType<IStorable>(p)) != null)
+            if (type.AllInterfaces.ToList().Find(p => Tools.IsSameType<IStorableEntity>(p)) != null)
             {
                 i = 1;
             }
@@ -387,12 +390,18 @@ namespace CSharpToTypescript.Container
             else if (fullName == typeof(float).FullName) result = "number";
             else if (fullName == typeof(decimal).FullName) result = "number";
             else if (fullName == typeof(bool).FullName) result = "boolean";
-            else if (fullName == typeof(string).FullName) result = "string";
+            else if (fullName == typeof(string).FullName || fullName == typeof(Guid).FullName) result = "string";
             else if (fullName == typeof(Enum).FullName) result = "Aventus.Enum";
             else if (fullName == typeof(TimeOnly).FullName) result = "Aventus.Time";
             else if (fullName == typeof(Date).FullName) result = "Aventus.Date";
             else if (fullName == typeof(Datetime).FullName || fullName == typeof(DateTime).FullName) result = "Aventus.DateTime";
-            else if (fullName == typeof(IStorable).FullName) result = "Aventus.IData";
+            else if (fullName == typeof(IStorable).FullName || fullName == typeof(IStorableEntity).FullName
+                || fullName == typeof(IStorableGuid).FullName || fullName == typeof(IStorableString).FullName) result = "Aventus.IData";
+            else if (fullName == typeof(StorableComposite<,,>).FullName?.Split('`')[0])
+            {
+                isFull = true;
+                result = GetAventusTypeName("AventusSharp.Data.StorableBase");
+            }
             else if (fullName == typeof(GenericError).FullName) result = "Aventus.GenericError";
             else if (fullName == typeof(Router).FullName) result = "Aventus.HttpRoute";
             else if (fullName == typeof(WsEvent<>).FullName?.Split("`")[0]) result = "AventusSharp.WebSocket.WsEvent";

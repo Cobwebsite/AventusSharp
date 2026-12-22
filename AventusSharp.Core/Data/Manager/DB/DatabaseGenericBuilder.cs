@@ -16,7 +16,7 @@ public enum Sort
     ASC,
     DESC
 }
-public class DatabaseGenericBuilder<T> : ILambdaTranslatable where T : IStorable
+public class DatabaseGenericBuilder<T> : ILambdaTranslatable where T : IStorableEntity
 {
     public Dictionary<string, bool> AllMembersByPath = new Dictionary<string, bool>() { { "", true } };
     public IDBStorage Storage { get; private set; }
@@ -108,6 +108,14 @@ public class DatabaseGenericBuilder<T> : ILambdaTranslatable where T : IStorable
         }
         TableInfo tableInfo = GetTableInfo(baseType);
         LoadTable(tableInfo, "");
+    }
+
+    protected DatabaseGenericBuilder(TableInfo table, IDBStorage storage, IGenericDM DM)
+    {
+        Storage = storage;
+        this.DM = DM;
+        LoadedTableInfo.Add(table.Type, table);
+        LoadTable(table, "");
     }
 
     protected TableInfo GetTableInfo(Type u)
@@ -687,7 +695,7 @@ public class DatabaseGenericBuilder<T> : ILambdaTranslatable where T : IStorable
         {
             LambdaStep lambdaPart = lambdaParts[i];
             Type? listType = TableMemberInfoSql.IsListTypeUsable(lambdaPart.Type);
-            if (lambdaPart.Type.GetInterfaces().Contains(typeof(IStorable)) || listType != null)
+            if (lambdaPart.Type.GetInterfaces().Contains(typeof(IStorableEntity)) || listType != null)
             {
                 string parentPath = fullPath;
                 if (i > 0)

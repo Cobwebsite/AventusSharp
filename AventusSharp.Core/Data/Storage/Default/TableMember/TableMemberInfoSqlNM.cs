@@ -1,6 +1,7 @@
 using AventusSharp.Localization;
 using AventusSharp.Data.Manager;
 using AventusSharp.Data.Manager.DB;
+using AventusSharp.Tools;
 using System;
 using System.Collections;
 using System.Collections.Generic;
@@ -178,6 +179,13 @@ namespace AventusSharp.Data.Storage.Default.TableMember
             return GetValue(obj);
         }
 
+        internal void SetLoadedCollection(object owner, IEnumerable<IStorableEntity> items)
+        {
+            IList values = (IList)Activator.CreateInstance(typeof(List<>).MakeGenericType(TableLinkedType!))!;
+            foreach (var item in items) values.Add(item);
+            SetValue(owner, values);
+        }
+
         protected override void SetSqlValue(object obj, string? value)
         {
             List<int> ids = new();
@@ -216,6 +224,73 @@ namespace AventusSharp.Data.Storage.Default.TableMember
                 objItem = objItem.GetType().GetProperty("Result")?.GetValue(objItem);
             }
             SetValue(obj, objItem);
+        }
+
+        internal async Task<VoidWithError> ApplyKeysWithError(object obj, string? value)
+        {
+            VoidWithError result = new();
+            if (TableLinked?.Primary is not TableMemberInfoSql primary || TableLinkedType == null)
+            {
+                result.Errors.Add(new DataError(DataErrorCode.MemberNotFound, AventusTranslations.Get(AventusMessageKeys.Data.MemberMissing)));
+                return result;
+            }
+            if (primary.MemberType == typeof(int))
+            {
+                ApplySqlValue(obj, value);
+                return result;
+            }
+            List<object> keys = new();
+            foreach (string text in value?.Split(',', StringSplitOptions.RemoveEmptyEntries) ?? Array.Empty<string>())
+            {
+                if (primary.MemberType == typeof(Guid) && Guid.TryParseExact(text, "D", out Guid key))
+                {
+                    keys.Add(key);
+                }
+                else if (primary.MemberType == typeof(string))
+                {
+                    keys.Add(text);
+                }
+                else
+                {
+                    result.Errors.Add(new DataError(DataErrorCode.WrongType, AventusTranslations.Get(AventusMessageKeys.Data.CastFailed, text, primary.MemberType.Name)));
+                    return result;
+                }
+            }
+
+            IList references = (IList)Activator.CreateInstance(typeof(List<>).MakeGenericType(TableLinkedType))!;
+            if (LinkDM is IDatabaseDM linkedManager && TableInfo.DM is IDatabaseDM ownerManager
+                && !ReferenceEquals(linkedManager.Storage, ownerManager.Storage))
+            {
+                foreach (object key in keys)
+                {
+                    object reference = TypeTools.CreateNewObj(TableLinkedType);
+                    primary.SetValue(reference, key);
+                    references.Add(reference);
+                }
+            }
+            else if (LinkDM is IKeyedLinkManager keyedManager)
+            {
+                List<IStorableEntity>? linked = await result.ExtractAsync(() => keyedManager.LoadLinksWithError(keys));
+                if (linked != null)
+                {
+                    foreach (IStorableEntity item in linked)
+                    {
+                        if (TableLinkedType.IsInstanceOfType(item))
+                        {
+                            references.Add(item);
+                        }
+                    }
+                }
+            }
+            else
+            {
+                result.Errors.Add(new DataError(DataErrorCode.DMNotExist, AventusTranslations.Get(AventusMessageKeys.Data.ManagerNotFound, TableLinkedType.Name)));
+            }
+            if (result.Success)
+            {
+                SetValue(obj, references);
+            }
+            return result;
         }
 
         protected override void ParseAttributes()

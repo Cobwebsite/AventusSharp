@@ -1,4 +1,4 @@
-using AventusSharp.Localization;
+﻿using AventusSharp.Localization;
 using AventusSharp.Data.Manager.DB.Builders;
 using AventusSharp.Data.Migrations;
 using AventusSharp.Data.Storage.Default;
@@ -18,22 +18,34 @@ using System.Threading.Tasks;
 
 namespace AventusSharp.Data.Manager.DB
 {
+    internal interface IKeyedLinkManager
+    {
+        Task<VoidWithError> PersistLinkWithError(IStorableEntity item, bool autoCreate, bool autoUpdate);
+        Task<ResultWithError<object>> LoadLinkWithError(object key);
+        Task<ResultWithError<List<IStorableEntity>>> LoadLinksWithError(List<object> keys);
+    }
+
     public interface IDatabaseDM
     {
         public bool NeedLocalCache { get; }
-        public X CanonicalizeQueryItem<X>(X item, IEnumerable<TableMemberInfo> selectedMembers) where X : IStorable;
+        public Task<ResultWithError<X>> GetByKeyWithError<X, TKey>(TKey key)
+            where X : IStorableEntity, IStorable<TKey> where TKey : notnull;
+        public Task<ResultWithError<List<X>>> GetByKeysWithError<X, TKey>(List<TKey> keys)
+            where X : IStorableEntity, IStorable<TKey> where TKey : notnull;
+        public X CanonicalizeQueryItem<X>(X item, IEnumerable<TableMemberInfo> selectedMembers) where X : IStorableEntity;
         public bool IsShortLink(string path);
         public IDBStorage Storage { get; }
-        public List<X> RemoveRecordsItems<X>(List<int> ids) where X : IStorable;
-        public List<X> RemoveRecordsItems<X>(List<X> items) where X : IStorable;
+        public List<X> RemoveRecordsItems<X>(List<int> ids) where X : IStorableEntity;
+        public List<X> RemoveRecordsItems<X>(List<X> items) where X : IStorableEntity;
         public void SynchronizeDeleteSetNull(TableMemberInfoSql member, IReadOnlySet<int> deletedIds);
+        public void SynchronizeDeleteSetNullKeys(TableMemberInfoSql member, IReadOnlySet<object> deletedKeys);
         public bool IsSameStorage(IGenericDM? dm);
     }
 
-    public class SimpleDatabaseDM<U> : DatabaseDM<SimpleDatabaseDM<U>, U> where U : IStorable
+    public class SimpleDatabaseDM<U> : DatabaseDM<SimpleDatabaseDM<U>, U> where U : IStorableEntity
     {
     }
-    public class DatabaseDM<T, U> : GenericDatabaseDM<T, U> where T : IGenericDM<U>, new() where U : IStorable
+    public class DatabaseDM<T, U> : GenericDatabaseDM<T, U> where T : IGenericDM<U>, new() where U : IStorableEntity
     {
         public override sealed Task<VoidWithError> SetConfiguration(PyramidInfo pyramid, DataManagerConfig config)
         {
@@ -86,10 +98,10 @@ namespace AventusSharp.Data.Manager.DB
             return base.WhereLogic(func, isSingle);
         }
     }
-    public class GenericDatabaseDM<T, U> : GenericDM<T, U>, IDatabaseDM where T : IGenericDM<U>, new() where U : IStorable
+    public class GenericDatabaseDM<T, U> : GenericDM<T, U>, IDatabaseDM, IKeyedLinkManager where T : IGenericDM<U>, new() where U : IStorableEntity
     {
 
-        private readonly ConcurrentDictionary<int, U> Records = new();
+        private readonly ConcurrentDictionary<object, U> Records = new();
 
         public bool NeedLocalCache { get; private set; } = false;
         public bool NeedShortLink { get; private set; } = false;
@@ -236,16 +248,28 @@ namespace AventusSharp.Data.Manager.DB
         #endregion
 
         #region Get
+        private static bool HasAssignedKey(object key)
+        {
+            return key switch
+            {
+                int id => id > 0,
+                Guid uuid => uuid != Guid.Empty,
+                string text => text.Length > 0,
+                _ => true
+            };
+        }
+
         public override Task OnItemLoaded<X>(X item)
         {
-            if (NeedLocalCache && item.Id > 0 && item is U cachedItem)
+            object key = item.UntypedKey;
+            if (NeedLocalCache && HasAssignedKey(key) && item is U cachedItem)
             {
-                if (Records.TryAdd(item.Id, cachedItem))
+                if (Records.TryAdd(key, cachedItem))
                 {
                     getTransactionScope()?.OnRollback(() =>
                     {
-                        if (Records.TryGetValue(item.Id, out U? current) && ReferenceEquals(current, cachedItem))
-                            Records.TryRemove(item.Id, out _);
+                        if (Records.TryGetValue(key, out U? current) && ReferenceEquals(current, cachedItem))
+                            Records.TryRemove(key, out _);
                         return Task.FromResult(new VoidWithError());
                     });
                 }
@@ -253,12 +277,13 @@ namespace AventusSharp.Data.Manager.DB
             return Task.CompletedTask;
         }
 
-        public X CanonicalizeQueryItem<X>(X item, IEnumerable<TableMemberInfo> selectedMembers) where X : IStorable
+        public X CanonicalizeQueryItem<X>(X item, IEnumerable<TableMemberInfo> selectedMembers) where X : IStorableEntity
         {
-            if (!NeedLocalCache || item.Id <= 0 || item is not U cachedItem)
+            object key = item.UntypedKey;
+            if (!NeedLocalCache || !HasAssignedKey(key) || item is not U cachedItem)
                 return item;
 
-            U canonical = Records.GetOrAdd(item.Id, cachedItem);
+            U canonical = Records.GetOrAdd(key, cachedItem);
             if (ReferenceEquals(canonical, item) || canonical is not X typedCanonical)
                 return item;
 
@@ -311,7 +336,7 @@ namespace AventusSharp.Data.Manager.DB
                 {
                     Result = new List<X>()
                 };
-                foreach (KeyValuePair<int, U> record in Records)
+                foreach (KeyValuePair<object, U> record in Records)
                 {
                     if (record.Value is X casted)
                     {
@@ -326,7 +351,7 @@ namespace AventusSharp.Data.Manager.DB
                 List<X> finalResult = new List<X>();
                 foreach (X newRecord in resultNoCache.Result)
                 {
-                    U canonical = Records.GetOrAdd(newRecord.Id, newRecord);
+                    U canonical = Records.GetOrAdd(newRecord.UntypedKey, newRecord);
                     if (canonical is X casted)
                     {
                         finalResult.Add(casted);
@@ -351,9 +376,22 @@ namespace AventusSharp.Data.Manager.DB
             return GetByIdWithErrorNoCache<X>(id);
         }
 
-        public async Task<ResultWithError<X>> GetByIdWithErrorCache<X>(int id) where X : U
+        public Task<ResultWithError<X>> GetByIdWithErrorCache<X>(int id) where X : U
         {
-            if (Records.TryGetValue(id, out U? existing) && existing is X casted)
+            return GetByKeyWithErrorCache<X>(id);
+        }
+
+        public Task<ResultWithError<X>> GetByKeyWithError<X, TKey>(TKey key)
+            where X : IStorableEntity, IStorable<TKey> where TKey : notnull
+        {
+            return NeedLocalCache
+                ? GetByKeyWithErrorCache<X>(key)
+                : GetByKeyWithErrorNoCache<X>(key);
+        }
+
+        private async Task<ResultWithError<X>> GetByKeyWithErrorCache<X>(object key) where X : IStorableEntity
+        {
+            if (Records.TryGetValue(key, out U? existing) && existing is X casted)
             {
                 ResultWithError<X> result = new()
                 {
@@ -361,12 +399,12 @@ namespace AventusSharp.Data.Manager.DB
                 };
                 return result;
             }
-            ResultWithError<X> resultNoCache = await GetByIdWithErrorNoCache<X>(id);
-            if (resultNoCache.Success && resultNoCache.Result != null)
+            ResultWithError<X> resultNoCache = await GetByKeyWithErrorNoCache<X>(key);
+            if (resultNoCache.Success && resultNoCache.Result is U loaded)
             {
                 U canonical = Records.GetOrAdd(
-                    resultNoCache.Result.Id,
-                    resultNoCache.Result);
+                    loaded.UntypedKey,
+                    loaded);
                 if (canonical is X canonicalResult)
                 {
                     resultNoCache.Result = canonicalResult;
@@ -374,40 +412,104 @@ namespace AventusSharp.Data.Manager.DB
             }
             return resultNoCache;
         }
-        public async Task<ResultWithError<X>> GetByIdWithErrorNoCache<X>(int id) where X : U
+        public Task<ResultWithError<X>> GetByIdWithErrorNoCache<X>(int id) where X : U
+        {
+            return GetByKeyWithErrorNoCache<X>(id);
+        }
+
+        private ResultWithError<Expression<Func<X, bool>>> CreateKeyPredicate<X>(Type type, object key)
+        {
+            TableInfo? table = Storage.GetTableInfo(type);
+            if (table != null)
+            {
+                return table.CreateKeyPredicate<X>(key);
+            }
+
+            ResultWithError<Expression<Func<X, bool>>> result = new();
+            result.Errors.Add(new DataError(DataErrorCode.TypeNotExistInsideStorage, AventusTranslations.Get(AventusMessageKeys.Data.StorageTypeMissing, type.Name)));
+            return result;
+        }
+
+        private async Task<ResultWithError<X>> GetByKeyWithErrorNoCache<X>(object key) where X : IStorableEntity
         {
             ResultWithError<X> result = new();
-
-            // Type x = typeof(X);
-            // savedGetByIdQueryMutex.WaitOne();
-            // if (!savedGetByIdQuery.ContainsKey(x))
-            // {
-            //     DatabaseQueryBuilder<X> queryBuilderTemp = new(Storage, this);
-            //     queryBuilderTemp.WhereWithParameters(i => i.Id == id);
-            //     savedGetByIdQuery[x] = queryBuilderTemp;
-            // }
-            // DatabaseQueryBuilder<X> queryBuilder = (DatabaseQueryBuilder<X>)savedGetByIdQuery[x];
-            // queryBuilder.SetVariable("id", id);
-            // ResultWithError<List<X>> resultTemp = queryBuilder.RunWithError();
-            // savedGetByIdQueryMutex.ReleaseMutex();
-            ResultWithError<List<X>> resultTemp = await new DatabaseQueryBuilder<X>(Storage, this)
-                                                                                    .Where(i => i.Id == id)
-                                                                                    .RunWithError();
-
-            if (resultTemp.Success)
+            Expression<Func<X, bool>>? predicate = result.Extract(() => CreateKeyPredicate<X>(typeof(X), key));
+            if (predicate == null)
             {
-                if (resultTemp.Result?.Count == 1)
-                {
-                    result.Result = resultTemp.Result[0];
-                }
+                return result;
+            }
+
+            List<X>? items = await result.ExtractAsync(() => new DatabaseQueryBuilder<X>(Storage, this)
+                .Where(predicate)
+                .RunWithError());
+            if (result.Success)
+            {
+                if (items?.Count == 1)
+                    result.Result = items[0];
                 else
+                    result.Errors.Add(new DataError(DataErrorCode.ItemNoExistInsideStorage, AventusTranslations.Get(AventusMessageKeys.Data.ItemNotFound, key)));
+            }
+            return result;
+        }
+
+        async Task<VoidWithError> IKeyedLinkManager.PersistLinkWithError(IStorableEntity item, bool autoCreate, bool autoUpdate)
+        {
+            VoidWithError result = new();
+            if (item is not U linked)
+            {
+                result.Errors.Add(new DataError(DataErrorCode.NoItemProvided, AventusTranslations.Get(AventusMessageKeys.Data.CreateItemRequired)));
+                return result;
+            }
+
+            if (!HasAssignedKey(linked.UntypedKey))
+            {
+                if (autoCreate)
                 {
-                    result.Errors.Add(new DataError(DataErrorCode.ItemNoExistInsideStorage, AventusTranslations.Get(AventusMessageKeys.Data.ItemNotFound, id)));
+                    await result.RunAsync(() => CreateWithError(linked));
+                }
+                return result;
+            }
+
+            ResultWithError<U> loaded = await GetByKeyWithErrorNoCache<U>(linked.UntypedKey);
+            if (loaded.Success)
+            {
+                if (autoUpdate)
+                {
+                    await result.RunAsync(() => UpdateWithError(linked));
+                }
+            }
+            else if (loaded.Errors.Count == 1 && loaded.Errors[0] is DataError { Code: DataErrorCode.ItemNoExistInsideStorage })
+            {
+                if (autoCreate)
+                {
+                    await result.RunAsync(() => CreateWithError(linked));
                 }
             }
             else
             {
-                result.Errors.AddRange(resultTemp.Errors);
+                result.Run(() => loaded);
+            }
+            return result;
+        }
+
+        async Task<ResultWithError<object>> IKeyedLinkManager.LoadLinkWithError(object key)
+        {
+            ResultWithError<object> result = new();
+            result.Result = await result.ExtractAsync(() => NeedLocalCache
+                ? GetByKeyWithErrorCache<U>(key)
+                : GetByKeyWithErrorNoCache<U>(key));
+            return result;
+        }
+
+        async Task<ResultWithError<List<IStorableEntity>>> IKeyedLinkManager.LoadLinksWithError(List<object> keys)
+        {
+            ResultWithError<List<IStorableEntity>> result = new();
+            List<U>? loaded = await result.ExtractAsync(() => NeedLocalCache
+                ? GetByKeysWithErrorCache<U>(keys)
+                : GetByKeysWithErrorNoCache<U>(keys));
+            if (loaded != null)
+            {
+                result.Result = loaded.Cast<IStorableEntity>().ToList();
             }
             return result;
         }
@@ -422,16 +524,30 @@ namespace AventusSharp.Data.Manager.DB
             return GetByIdsWithErrorNoCache<X>(ids);
         }
 
-        public async Task<ResultWithError<List<X>>> GetByIdsWithErrorCache<X>(List<int> ids) where X : U
+        public Task<ResultWithError<List<X>>> GetByIdsWithErrorCache<X>(List<int> ids) where X : U
+        {
+            return GetByKeysWithErrorCache<X>(ids.Cast<object>().ToList());
+        }
+
+        public Task<ResultWithError<List<X>>> GetByKeysWithError<X, TKey>(List<TKey> keys)
+            where X : IStorableEntity, IStorable<TKey> where TKey : notnull
+        {
+            List<object> untypedKeys = keys.Cast<object>().ToList();
+            return NeedLocalCache
+                ? GetByKeysWithErrorCache<X>(untypedKeys)
+                : GetByKeysWithErrorNoCache<X>(untypedKeys);
+        }
+
+        private async Task<ResultWithError<List<X>>> GetByKeysWithErrorCache<X>(List<object> keys) where X : IStorableEntity
         {
             ResultWithError<List<X>> result = new()
             {
                 Result = new List<X>()
             };
-            List<int> missingIds = new();
-            foreach (int id in ids)
+            List<object> missingKeys = new();
+            foreach (object key in keys)
             {
-                if (Records.TryGetValue(id, out U? cached))
+                if (Records.TryGetValue(key, out U? cached))
                 {
                     if (cached is X casted)
                     {
@@ -440,18 +556,17 @@ namespace AventusSharp.Data.Manager.DB
                 }
                 else
                 {
-                    missingIds.Add(id);
+                    missingKeys.Add(key);
                 }
             }
-            if (missingIds.Count > 0)
+            if (missingKeys.Count > 0)
             {
-                ResultWithError<List<X>> resultNoCache = await GetByIdsWithErrorNoCache<X>(missingIds);
-                if (resultNoCache.Success && resultNoCache.Result != null)
+                List<X>? loaded = await result.ExtractAsync(() => GetByKeysWithErrorNoCache<X>(missingKeys));
+                if (loaded != null)
                 {
-                    foreach (X item in resultNoCache.Result)
+                    foreach (X item in loaded)
                     {
-                        U canonical = Records.GetOrAdd(item.Id, item);
-                        if (canonical is X casted)
+                        if (item is U typed && Records.GetOrAdd(item.UntypedKey, typed) is X casted)
                         {
                             result.Result.Add(casted);
                         }
@@ -460,26 +575,31 @@ namespace AventusSharp.Data.Manager.DB
                 else
                 {
                     result.Result.Clear();
-                    result.Errors.AddRange(resultNoCache.Errors);
                 }
             }
             return result;
         }
         public Task<ResultWithError<List<X>>> GetByIdsWithErrorNoCache<X>(List<int> ids) where X : U
         {
-            // Type x = typeof(X);
-            // if (!savedGetByIdsQuery.ContainsKey(x))
-            // {
-            //     DatabaseQueryBuilder<X> queryBuilderTemp = new(Storage, this);
-            //     queryBuilderTemp.WhereWithParameters(i => ids.Contains(i.Id));
-            //     savedGetByIdsQuery[x] = queryBuilderTemp;
-            // }
-            // DatabaseQueryBuilder<X> queryBuilder = (DatabaseQueryBuilder<X>)savedGetByIdsQuery[x];
-            // queryBuilder.SetVariable("ids", ids);
-            // ResultWithError<List<X>> resultTemp = queryBuilder.RunWithError();
-            // return resultTemp;
+            return GetByKeysWithErrorNoCache<X>(ids.Cast<object>().ToList());
+        }
 
-            return new DatabaseQueryBuilder<X>(Storage, this).Where(i => ids.Contains(i.Id)).RunWithError();
+        private async Task<ResultWithError<List<X>>> GetByKeysWithErrorNoCache<X>(List<object> keys) where X : IStorableEntity
+        {
+            ResultWithError<List<X>> result = new();
+            TableInfo? table = Storage.GetTableInfo(typeof(X));
+            if (table == null)
+            {
+                result.Errors.Add(new DataError(DataErrorCode.TypeNotExistInsideStorage, AventusTranslations.Get(AventusMessageKeys.Data.StorageTypeMissing, typeof(X).Name)));
+                return result;
+            }
+            Expression<Func<X, bool>>? predicate = result.Extract(() => table.CreateKeysPredicate<X>(keys));
+            if (predicate != null)
+            {
+                result.Result = await result.ExtractAsync(() =>
+                    new DatabaseQueryBuilder<X>(Storage, this).Where(predicate).RunWithError());
+            }
+            return result;
         }
 
 
@@ -603,15 +723,15 @@ namespace AventusSharp.Data.Manager.DB
                     {
                         if (NeedLocalCache)
                         {
-                            Records[resultTemp.Result.Id] = resultTemp.Result;
-                            int createdId = resultTemp.Result.Id;
+                            object createdKey = resultTemp.Result.UntypedKey;
+                            Records[createdKey] = resultTemp.Result;
                             U createdItem = resultTemp.Result;
                             getTransactionScope()?.OnRollback(() =>
                             {
-                                if (Records.TryGetValue(createdId, out U? cached)
+                                if (Records.TryGetValue(createdKey, out U? cached)
                                     && ReferenceEquals(cached, createdItem))
                                 {
-                                    Records.TryRemove(createdId, out _);
+                                    Records.TryRemove(createdKey, out _);
                                 }
                                 return Task.FromResult(new VoidWithError());
                             });
@@ -643,11 +763,12 @@ namespace AventusSharp.Data.Manager.DB
                     result = await builder.RunBulkWithError(values, options);
                     if (result.Success && NeedLocalCache)
                     {
-                        if (withId || builder.HasGeneratedIds)
+                        if (withId || builder.HasGeneratedIds || builder.TableInfo.Primary?.IsAutoIncrement == false)
                         {
                             foreach (X item in values)
                             {
-                                if (item.Id <= 0)
+                                object createdKey = item.UntypedKey;
+                                if (!HasAssignedKey(createdKey))
                                 {
                                     continue;
                                 }
@@ -668,14 +789,13 @@ namespace AventusSharp.Data.Manager.DB
                                     }
                                     table = table.Parent;
                                 }
-                                int createdId = item.Id;
                                 U createdItem = item;
                                 getTransactionScope()?.OnRollback(() =>
                                 {
-                                    if (Records.TryGetValue(createdId, out U? cached)
+                                    if (Records.TryGetValue(createdKey, out U? cached)
                                         && ReferenceEquals(cached, createdItem))
                                     {
-                                        Records.TryRemove(createdId, out _);
+                                        Records.TryRemove(createdKey, out _);
                                     }
                                     foreach ((TableMemberInfoSql member, object? value)
                                         in valuesBeforeCanonicalization)
@@ -702,7 +822,7 @@ namespace AventusSharp.Data.Manager.DB
                                         }
                                     }
                                 }
-                                Records[item.Id] = item;
+                                Records[createdKey] = item;
                             }
                         }
                         // Bulk insertion does not necessarily return the generated ids.
@@ -737,23 +857,19 @@ namespace AventusSharp.Data.Manager.DB
                 {
                     Result = new List<X>()
                 };
-                int id = 0;
                 foreach (X value in values)
                 {
-                    // Type type = value.GetType();
-                    // if (!savedUpdateQuery.ContainsKey(type))
-                    // {
-                    //     DatabaseUpdateBuilder<X> query = new(Storage, this, NeedLocalCache, type);
-                    //     query.WhereWithParameters(p => p.Id == id);
-                    //     savedUpdateQuery[type] = query;
-                    // }
-
-                    // ResultWithError<X> resultTemp = ((DatabaseUpdateBuilder<X>)savedUpdateQuery[type]).Prepare(value.Id).SingleWithError(value);
-                    id = value.Id;
+                    object key = value.UntypedKey;
+                    Type type = value.GetType();
+                    Expression<Func<X, bool>>? predicate = result.Extract(() => CreateKeyPredicate<X>(type, key));
+                    if (predicate == null)
+                    {
+                        break;
+                    }
                     X? valueBeforeUpdate = default;
                     if (NeedLocalCache && getTransactionScope() != null)
                     {
-                        ResultWithError<X> snapshot = await GetByIdWithErrorNoCache<X>(id);
+                        ResultWithError<X> snapshot = await GetByKeyWithErrorNoCache<X>(key);
                         if (!snapshot.Success || snapshot.Result == null)
                         {
                             result.Errors.AddRange(snapshot.Errors);
@@ -761,8 +877,8 @@ namespace AventusSharp.Data.Manager.DB
                         }
                         valueBeforeUpdate = snapshot.Result;
                     }
-                    ResultWithError<X> resultTemp = await new DatabaseUpdateBuilder<X>(Storage, this, NeedLocalCache, value.GetType())
-                                                            .Where(p => p.Id == id)
+                    ResultWithError<X> resultTemp = await new DatabaseUpdateBuilder<X>(Storage, this, NeedLocalCache, type)
+                                                            .Where(predicate)
                                                             .SingleWithError(value);
 
                     if (resultTemp.Success && resultTemp.Result != null)
@@ -808,21 +924,16 @@ namespace AventusSharp.Data.Manager.DB
                 {
                     Result = new List<X>()
                 };
-                int id = 0;
                 foreach (X value in values)
                 {
-                    // Type type = value.GetType();
-                    // if (!savedDeleteQuery.ContainsKey(type))
-                    // {
-                    //     DatabaseDeleteBuilder<X> query = new(Storage, this, NeedLocalCache, type);
-                    //     query.WhereWithParameters(p => p.Id == id);
-                    //     savedDeleteQuery[type] = query;
-                    // }
-
-                    // ResultWithError<List<X>> resultTemp = ((DatabaseDeleteBuilder<X>)savedDeleteQuery[type]).Prepare(value.Id).RunWithError();
-                    id = value.Id;
-                    ResultWithError<List<X>> resultTemp = await new DatabaseDeleteBuilder<X>(Storage, this, NeedLocalCache, value.GetType())
-                                                                .Where(p => p.Id == id)
+                    Type type = value.GetType();
+                    Expression<Func<X, bool>>? predicate = result.Extract(() => CreateKeyPredicate<X>(type, value.UntypedKey));
+                    if (predicate == null)
+                    {
+                        break;
+                    }
+                    ResultWithError<List<X>> resultTemp = await new DatabaseDeleteBuilder<X>(Storage, this, NeedLocalCache, type)
+                                                                .Where(predicate)
                                                                 .RunWithError();
                     if (resultTemp.Success && resultTemp.Result?.Count > 0)
                     {
@@ -839,7 +950,7 @@ namespace AventusSharp.Data.Manager.DB
             });
         }
 
-        public List<X> RemoveRecordsItems<X>(List<int> ids) where X : IStorable
+        public List<X> RemoveRecordsItems<X>(List<int> ids) where X : IStorableEntity
         {
             List<X> result = new();
             foreach (int id in ids)
@@ -862,13 +973,18 @@ namespace AventusSharp.Data.Manager.DB
         }
         public void SynchronizeDeleteSetNull(TableMemberInfoSql member, IReadOnlySet<int> deletedIds)
         {
-            if (!NeedLocalCache || deletedIds.Count == 0) return;
+            SynchronizeDeleteSetNullKeys(member, deletedIds.Cast<object>().ToHashSet());
+        }
+
+        public void SynchronizeDeleteSetNullKeys(TableMemberInfoSql member, IReadOnlySet<object> deletedKeys)
+        {
+            if (!NeedLocalCache || deletedKeys.Count == 0) return;
 
             foreach (U cached in Records.Values)
             {
                 if (member.TableInfo.Type.IsInstanceOfType(cached)
-                    && member.GetValue(cached) is IStorable linked
-                    && deletedIds.Contains(linked.Id))
+                    && member.GetValue(cached) is IStorableEntity linked
+                    && deletedKeys.Contains(linked.UntypedKey))
                 {
                     member.SetValue(cached, null);
                     getTransactionScope()?.OnRollback(() =>
@@ -879,23 +995,23 @@ namespace AventusSharp.Data.Manager.DB
                 }
             }
         }
-        public List<X> RemoveRecordsItems<X>(List<X> items) where X : IStorable
+        public List<X> RemoveRecordsItems<X>(List<X> items) where X : IStorableEntity
         {
             List<X> result = new();
             foreach (X item in items)
             {
+                object key = item.UntypedKey;
                 if (item is U
-                    && Records.TryGetValue(item.Id, out U? cachedItem)
+                    && Records.TryGetValue(key, out U? cachedItem)
                     && cachedItem is X casted)
                 {
                     result.Add(casted);
-                    Records.TryRemove(item.Id, out _);
-                    int id = item.Id;
+                    Records.TryRemove(key, out _);
                     getTransactionScope()?.OnRollback(() =>
                     {
                         if (casted is U cached)
                         {
-                            Records[id] = cached;
+                            Records[key] = cached;
                         }
                         return Task.FromResult(new VoidWithError());
                     });
@@ -904,7 +1020,7 @@ namespace AventusSharp.Data.Manager.DB
             return result;
         }
 
-        private async Task RestorePersistentValues<X>(X target, X snapshot) where X : IStorable
+        private async Task RestorePersistentValues<X>(X target, X snapshot) where X : IStorableEntity
         {
             TableInfo? table = Storage.GetTableInfo(target.GetType());
             while (table != null)

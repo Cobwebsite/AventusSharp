@@ -1,4 +1,5 @@
-﻿using AventusSharp.Data.Manager.DB;
+﻿using AventusSharp.Data.Storage.Relational;
+using AventusSharp.Data.Manager.DB;
 using AventusSharp.Data.Manager.DB.Builders;
 using AventusSharp.Data.Storage.Default;
 using AventusSharp.Data.Storage.Default.TableMember;
@@ -10,11 +11,11 @@ namespace AventusSharp.Data.Storage.Mysql.Queries
 
     internal class Delete
     {
-        public static void LoadMembers<X>(DatabaseDeleteBuilder<X> deleteBuilder, TableInfo table) where X : IStorable
+        public static void LoadMembers<X>(DatabaseDeleteBuilder<X> deleteBuilder, TableInfo table) where X : IStorableEntity
         {
 
         }
-        public static DatabaseDeleteBuilderInfo PrepareSQL<X>(DatabaseDeleteBuilder<X> deleteBuilder, MySQLStorage storage) where X : IStorable
+        public static DatabaseDeleteBuilderInfo PrepareSQL<X>(DatabaseDeleteBuilder<X> deleteBuilder, MySQLStorage storage) where X : IStorableEntity
         {
             DatabaseDeleteBuilderInfo result = new DatabaseDeleteBuilderInfo("");
             DatabaseBuilderInfo mainInfo = deleteBuilder.InfoByPath[""];
@@ -25,7 +26,7 @@ namespace AventusSharp.Data.Storage.Mysql.Queries
             {
                 foreach (TableMemberInfoSql memberInfo in table.Members)
                 {
-                    if (memberInfo is ITableMemberInfoSqlLinkMultiple multiple)
+                    if (memberInfo is ITableMemberInfoSqlLinkMultiple multiple && !RelationalLinkKeys.IsComposite(multiple))
                     {
                         string key = multiple.TableIntermediateKey1 ?? "";
                         string sql = "DELETE FROM " + storage.QuoteIdentifier(multiple.TableIntermediateName ?? "") + " WHERE " + storage.QuoteIdentifier(key) + "=@" + key;
@@ -34,7 +35,7 @@ namespace AventusSharp.Data.Storage.Mysql.Queries
                                 multiple.TableIntermediateKey1 ?? "", 
                                 // the value will be set inside the DefaultDBStorage
                                 new ParamsInfo() {
-                                    DbType = DbType.Int32,
+                                    DbType = memberInfo.TableInfo.Primary?.QueryDbType ?? DbType.Int32,
                                     FctMethodCall = WhereGroupFctEnum.ListContains,
                                     Name = key,
                                 }

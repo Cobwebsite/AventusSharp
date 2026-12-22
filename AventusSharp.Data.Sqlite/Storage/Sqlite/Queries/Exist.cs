@@ -1,4 +1,5 @@
-﻿using AventusSharp.Data.Manager.DB;
+﻿using AventusSharp.Data.Storage.Relational;
+using AventusSharp.Data.Manager.DB;
 using AventusSharp.Data.Manager.DB.Builders;
 using AventusSharp.Data.Storage.Default.TableMember;
 using System;
@@ -8,7 +9,7 @@ namespace AventusSharp.Data.Storage.Sqlite.Queries
 {
     public class Exist
     {
-        public static DatabaseExistBuilderInfo PrepareSQL<X>(DatabaseExistBuilder<X> queryBuilder, SqliteStorage storage) where X : IStorable
+        public static DatabaseExistBuilderInfo PrepareSQL<X>(DatabaseExistBuilder<X> queryBuilder, SqliteStorage storage) where X : IStorableEntity
         {
             DatabaseBuilderInfo mainInfo = queryBuilder.InfoByPath[""];
             List<string> fields = new() { "COUNT(*) as nb" };
@@ -24,7 +25,7 @@ namespace AventusSharp.Data.Storage.Sqlite.Queries
                     {
                         continue;
                     }
-                    joins.Add("LEFT OUTER JOIN " + storage.QuoteIdentifier(databaseQueryBuilderInfo.TableInfo.SqlTableName) + " " + databaseQueryBuilderInfo.Alias + " ON " + baseInfo.Alias + "." + storage.QuoteIdentifier(tableMemberInfo.SqlName) + "=" + databaseQueryBuilderInfo.Alias + "." + storage.QuoteIdentifier(databaseQueryBuilderInfo.TableInfo.Primary?.SqlName ?? ""));
+                    joins.Add("LEFT OUTER JOIN " + storage.QuoteIdentifier(databaseQueryBuilderInfo.TableInfo.SqlTableName) + " " + databaseQueryBuilderInfo.Alias + " ON " + RelationalLinkKeys.Join(storage, tableMemberInfo, databaseQueryBuilderInfo.TableInfo, baseInfo.Alias, databaseQueryBuilderInfo.Alias));
                     path.Add(tableMemberInfo.Name);
                     types.Add(tableMemberInfo.MemberType);
                     loadInfo(databaseQueryBuilderInfo, path, types);

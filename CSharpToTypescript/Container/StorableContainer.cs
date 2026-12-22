@@ -17,7 +17,7 @@ namespace CSharpToTypescript.Container
         public static bool Is(INamedTypeSymbol type, string fileName, out BaseContainer? result)
         {
             result = null;
-            if (type.AllInterfaces.ToList().Find(p => Tools.IsSameType<IStorable>(p)) != null)
+            if (type.AllInterfaces.ToList().Find(p => Tools.IsSameType<IStorableEntity>(p)) != null)
             {
                 if (Tools.ExportToTypesript(type, ProjectManager.Config.exportStorableByDefault))
                 {

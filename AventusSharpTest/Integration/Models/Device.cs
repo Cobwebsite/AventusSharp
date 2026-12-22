@@ -10,6 +10,11 @@ using AventusSharp.Hosting;
 
 namespace AventusSharpTest.Integration.Models;
 
+public sealed class GuidRouteDevice : StorableGuid<GuidRouteDevice>
+{
+    public string Name { get; set; } = "";
+}
+
 [SqlName("devices")]
 public sealed class Device : Storable<Device>
 {
@@ -324,6 +329,7 @@ public enum PrimitiveRecordState
 [SqlName("primitive_records")]
 public sealed class PrimitiveRecord : Storable<PrimitiveRecord>
 {
+    public Guid Uuid { get; set; }
     public short SmallNumber { get; set; }
     public long LargeNumber { get; set; }
     public float SingleNumber { get; set; }

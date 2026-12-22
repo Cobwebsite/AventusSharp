@@ -2,24 +2,20 @@ import type { IRamData, VoidWithError } from "Aventus@Main:Aventus.package.avt";
 import type { Storable } from "../Storable.data.avt";
 
 namespace RAM {
-    type NumberKeys<T> = {
-        [K in keyof T]: T[K] extends number ? K : never;
-    }[keyof T];
-
     type KeysOfType<T, U> = {
         [K in keyof T]: NonNullable<T[K]> extends U ? K : never;
     }[keyof T];
 
-    type ItemField<T , U extends IRamData> = {
-        id: NumberKeys<T>;
+    type ItemField<T, U extends IRamData, TKey extends number | string> = {
+        id: KeysOfType<T, TKey>;
         obj: KeysOfType<T, U>;
-        ram: typeof Aventus.Ram<U>;
+        ram: typeof Aventus.GenericRam<TKey, U>;
     };
 
     export class RamCompletor<T> {
 
         protected objects: T[] = [];
-        protected fields: ItemField<T, any>[] = [];
+        protected fields: ItemField<T, any, any>[] = [];
         public constructor(objects?: T | T[]) {
             if(!objects) {
                 objects = [];
@@ -30,7 +26,7 @@ namespace RAM {
             this.objects = objects;
         }
 
-        public add<U extends IRamData>(field: ItemField<T, U>): RamCompletor<T> {
+        public add<U extends IRamData, TKey extends number | string = number>(field: ItemField<T, U, TKey>): RamCompletor<T> {
             this.fields.push(field);
             return this;
         }
@@ -42,7 +38,7 @@ namespace RAM {
 
             if(objects.length == 0) return result;
 
-            const listIds: { [obj: string]: number[]; } = {};
+            const listIds: { [obj: string]: (number | string)[]; } = {};
             const mapRecords: { [obj: string]: { [id: string]: T[]; }; } = {};
 
             for(let field of fields) {
@@ -79,8 +75,9 @@ namespace RAM {
                     const resultTemp = await result.extractAsync(() => ram.getByIdsWithError(listId))
                     if(resultTemp) {
                         for(let item of resultTemp) {
-                            if(mapRecord[item.Id]) {
-                                for(let record of mapRecord[item.Id]) {
+                            const id = ram.getId(item);
+                            if(mapRecord[id]) {
+                                for(let record of mapRecord[id]) {
                                     record[objKey as keyof T] = item;
                                 }
                             }

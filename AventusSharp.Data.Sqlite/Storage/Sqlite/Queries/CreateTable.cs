@@ -25,6 +25,8 @@ namespace AventusSharp.Data.Storage.Sqlite.Queries
 
             foreach (TableMemberInfoSql member in table.Members)
             {
+                if (RelationalLinkKeys.AddForeignKey(member, storage, schema, foreignConstraint)) continue;
+
                 if (member is ITableMemberInfoSqlWritable memberWritable)
                 {
                     string typeTxt = storage.GetSqlColumnType(memberWritable.SqlType, member);
@@ -110,6 +112,11 @@ namespace AventusSharp.Data.Storage.Sqlite.Queries
             }
 
             sql += string.Join(separator, schema);
+            if (table.KeyMembers.Count > 1)
+            {
+                primaryConstraint = table.KeyMembers.Select(member => storage.QuoteIdentifier(member.SqlName)).ToList();
+            }
+
             if (primaryConstraint.Count > 0)
             {
                 sql += separator;

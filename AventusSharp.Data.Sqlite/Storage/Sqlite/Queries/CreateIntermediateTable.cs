@@ -20,6 +20,9 @@ namespace AventusSharp.Data.Storage.Sqlite.Queries
                 return "";
             }
 
+            if (RelationalLinkKeys.IsComposite(memberMultiple))
+                return RelationalLinkKeys.CreateIntermediateTable(memberMultiple, storage);
+
             TableInfo instance = memberInfo.TableInfo;
             TableInfo? link = memberMultiple.TableLinked;
             bool addLinkConstraint = TableMemberInfoSql.IsLinkInStorage(memberMultiple, storage);

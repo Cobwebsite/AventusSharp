@@ -95,7 +95,13 @@ internal abstract class BaseClassContainer(
                 throw new NotSupportedException($"{Type}.{property.Name} utilise le type AventusSharp {property.Type}. Un contrat indépendant est nécessaire.");
             var p = property.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax() as PropertyDeclarationSyntax;
             if (p?.AccessorList == null) return null;
-            return p.WithInitializer(null).WithExpressionBody(null).WithSemicolonToken(default)
+            bool keepStringKeyInitializer = property.Name == "Id"
+                && property.Type.SpecialType == SpecialType.System_String
+                && owner.OriginalDefinition.MetadataName == "StorableString`1"
+                && owner.ContainingNamespace.ToDisplayString() == "AventusSharp.Data"
+                && p.Initializer?.Value.IsKind(SyntaxKind.StringLiteralExpression) == true;
+            return p.WithInitializer(keepStringKeyInitializer ? p.Initializer : null).WithExpressionBody(null)
+                .WithSemicolonToken(keepStringKeyInitializer ? SyntaxFactory.Token(SyntaxKind.SemicolonToken) : default)
                 .WithType(UsesOwnerTypeParameter(p.Type, owner) || ContainsHttpFile(property.Type)
                     ? SyntaxFactory.ParseTypeName(RenderType(property.Type, owner)) : p.Type)
                 .WithAccessorList(SyntaxFactory.AccessorList(SyntaxFactory.List(

@@ -20,7 +20,8 @@ namespace AventusSharp.Data.Attributes
         public Type? ReflectedType { get; set; }
         public TableInfo TableInfo { get; set; }
 
-        public IStorable? Item { get; set; }
+        public IStorable? Item { get => Entity as IStorable; set => Entity = value; }
+        public IStorableEntity? Entity { get; set; }
 
         public StorableAction Action { get; set; }
 

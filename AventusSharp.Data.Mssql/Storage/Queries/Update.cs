@@ -1,3 +1,4 @@
+using AventusSharp.Data.Storage.Relational;
 using System;
 using System.Collections.Generic;
 using System.Data;
@@ -12,7 +13,7 @@ namespace AventusSharp.Data.Storage.Mssql.Queries;
 
 public class Update
 {
-    public static DatabaseUpdateBuilderInfo PrepareSQL<X>(DatabaseUpdateBuilder<X> updateBuilder, MsSqlStorage storage) where X : IStorable
+    public static DatabaseUpdateBuilderInfo PrepareSQL<X>(DatabaseUpdateBuilder<X> updateBuilder, MsSqlStorage storage) where X : IStorableEntity
     {
         DatabaseUpdateBuilderInfo result = new DatabaseUpdateBuilderInfo("");
         DatabaseBuilderInfo mainInfo = updateBuilder.InfoByPath[""];
@@ -42,6 +43,16 @@ public class Update
                         result.ToCheckBefore.Add(member.Key);
                     }
                 }
+                if (member.Key is ITableMemberInfoSqlLinkSingle single && RelationalLinkKeys.IsComposite(single))
+                {
+                    foreach (var parameter in RelationalLinkKeys.ForeignKeyParameters(member.Key, member.Value.Alias + "_", membersList))
+                    {
+                        fields.Add(storage.QuoteIdentifier(parameter.MembersList.Last().SqlName) + " = @" + parameter.Name);
+                        paramsInfosGrab.Add(parameter);
+                    }
+                    continue;
+                }
+
                 if (member.Key is ITableMemberInfoSqlWritable writable)
                 {
                     string alias = member.Value.Alias;
@@ -56,6 +67,10 @@ public class Update
                     });
                     fields.Add(alias + "." + storage.QuoteIdentifier(member.Key.SqlName) + " = @" + name.Replace(".", "_"));
                 }
+                else if (member.Key is ITableMemberInfoSqlLinkMultiple composite && RelationalLinkKeys.IsComposite(composite))
+                {
+                    result.CompositeCollections.Add(member.Key);
+                }
                 else if (member.Key is ITableMemberInfoSqlLinkMultiple memberNM)
                 {
                     string? intermediateTableName = memberNM.TableIntermediateName;
@@ -68,7 +83,7 @@ public class Update
                     DatabaseUpdateBuilderInfoQuery deleteQuery = new DatabaseUpdateBuilderInfoQuery(sqlDeleteNM, new List<ParamsInfo>(), new List<ParamsInfo>() {
                             new ParamsInfo()
                             {
-                                DbType = DbType.Int32,
+                                DbType = primary.SqlType,
                                 FctMethodCall = WhereGroupFctEnum.ListContains,
                                 Name = memberNM.TableIntermediateKey1 ?? "",
                                 MembersList = new List<TableMemberInfoSql>() { member.Key.TableInfo.Primary }
@@ -120,7 +135,7 @@ public class Update
                 {
                     continue;
                 }
-                joins.Add("LEFT OUTER JOIN " + storage.QuoteIdentifier(databaseQueryBuilderInfo.TableInfo.SqlTableName) + " " + databaseQueryBuilderInfo.Alias + " ON " + baseInfo.Alias + "." + storage.QuoteIdentifier(tableMemberInfo.SqlName) + "=" + databaseQueryBuilderInfo.Alias + "." + storage.QuoteIdentifier(databaseQueryBuilderInfo.TableInfo.Primary?.SqlName ?? ""));
+                joins.Add("LEFT OUTER JOIN " + storage.QuoteIdentifier(databaseQueryBuilderInfo.TableInfo.SqlTableName) + " " + databaseQueryBuilderInfo.Alias + " ON " + RelationalLinkKeys.Join(storage, tableMemberInfo, databaseQueryBuilderInfo.TableInfo, baseInfo.Alias, databaseQueryBuilderInfo.Alias));
                 membersList.Add(tableMemberInfo);
                 loadInfo(databaseQueryBuilderInfo, membersList);
                 membersList.Remove(tableMemberInfo);
@@ -151,17 +166,13 @@ public class Update
         DatabaseUpdateBuilderInfoQuery resultTemp = new(sql, updateBuilder.WhereParamsInfo.Values.ToList(), paramsInfosGrab);
 
 
-        KeyValuePair<TableMemberInfoSql?, string> pair = updateBuilder.InfoByPath[""].GetTableMemberInfoAndAlias(TypeTools.GetMemberName((IStorable i) => i.Id));
-        if (pair.Key == null)
-        {
-            throw new Exception("Can't find Id... 0_o");
-        }
-        string idField = pair.Value + "." + storage.QuoteIdentifier(pair.Key.SqlName);
+        string idField = string.Join(", ", mainInfo.TableInfo.KeyMembers
+            .Select(member => mainInfo.Alias + "." + storage.QuoteIdentifier(member.SqlName)));
         result.QuerySql = "SELECT " + idField + " FROM " + storage.QuoteIdentifier(mainInfo.TableInfo.SqlTableName) + " " + mainInfo.Alias + joinTxt + whereTxt;
 
 
         result.Queries.AddRange(updateBefore);
-        result.Queries.Add(resultTemp);
+        if (fields.Count > 0) result.Queries.Add(resultTemp);
         result.Queries.AddRange(updateAfter);
         updateBuilder.UpdateParamsInfo = paramsInfosGrab.ToDictionary(p => p.Name, p => p);
 

@@ -74,6 +74,8 @@ namespace AventusSharp.Data.Storage.Default.TableMember
                 return DbType.Double;
             if (type == typeof(string))
                 return DbType.String;
+            if (type == typeof(Guid))
+                return DbType.String;
             if (type == typeof(char))
                 return DbType.String;
             if (type == typeof(bool))
@@ -86,6 +88,8 @@ namespace AventusSharp.Data.Storage.Default.TableMember
                 return DbType.Time;
             if (type.IsEnum)
                 return DbType.String;
+            if (typeof(IStorableGuid).IsAssignableFrom(type))
+                return DbType.String;
             if (IsTypeUsable(type))
                 return DbType.Int32;
             return null;
@@ -97,7 +101,7 @@ namespace AventusSharp.Data.Storage.Default.TableMember
             {
                 return false;
             }
-            return type.GetInterfaces().Contains(typeof(IStorable));
+            return type.GetInterfaces().Contains(typeof(IStorableEntity));
         }
         public static Type? IsListTypeUsable(Type type)
         {
@@ -188,7 +192,7 @@ namespace AventusSharp.Data.Storage.Default.TableMember
                     result = new TableMemberInfoSqlNMInt(memberInfo, tableInfo, isNullable);
                     return result;
                 }
-                if (type == typeof(int))
+                if (type == typeof(int) || type == typeof(Guid) || type == typeof(string))
                 {
                     return new TableMemberInfoSql1NInt(memberInfo, tableInfo, isNullable);
                 }
@@ -301,11 +305,15 @@ namespace AventusSharp.Data.Storage.Default.TableMember
             {
                 return NormalizeDateTimeForStorage(datetime.DateTime);
             }
+            if (value is Guid guid)
+            {
+                return guid.ToString("D");
+            }
             return value;
         }
 
         public DbType? QueryDbType =>
-            OverrideDBType ?? GetDbType(MemberType, null);
+            OverrideDBType ?? (this is ITableMemberInfoSqlLinkSingle link ? link.SqlType : GetDbType(MemberType, null));
 
         protected DbType? OverrideDBType { get; set; }
         public TableMemberInfoSql(TableInfo tableInfo) : base(tableInfo)

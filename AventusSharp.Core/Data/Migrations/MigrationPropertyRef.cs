@@ -25,7 +25,7 @@ public interface IMigrationPropertyRef : IMigrationProperty
 {
     public new IMigrationPropertyRefOptions Options { get; }
 }
-public class MigrationPropertyRef<T, U> : MigrationProperty<T, U>, IMigrationPropertyRef where T : IStorable
+public class MigrationPropertyRef<T, U> : MigrationProperty<T, U>, IMigrationPropertyRef where T : IStorableEntity
 {
     public MigrationPropertyRef(MigrationModel<T> table, MigrationPropertyRefOptions<U>? options) : base(table, options)
     {

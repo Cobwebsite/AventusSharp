@@ -145,6 +145,15 @@ public static class ListStorable
     #endregion
 
     #region Load Dependencies
+    public static Task<ResultWithError<List<Y>>> LoadObjectFromKey<T, Y, TKey>(
+        this List<T>? from, Func<T, TKey> key, Action<T, Y> set)
+        where T : IStorableEntity where Y : IStorableEntity, IStorable<TKey> where TKey : notnull
+        => LoaderHelper.LoadObjectFromId(new ResultWithError<List<T>> { Result = from }, key, set);
+
+    public static Task<ResultWithError<List<Y>>> LoadObjectsFromKeys<T, Y, TKey>(
+        this List<T>? from, Func<T, IEnumerable<TKey>> keys, Action<T, Y> set)
+        where T : IStorableEntity where Y : IStorableEntity, IStorable<TKey> where TKey : notnull
+        => LoaderHelper.LoadObjectsFromKeys(new ResultWithError<List<T>> { Result = from }, keys, set);
     /// <summary>
     /// Allow to load the a real object from an id on the same element
     /// </summary>
@@ -178,20 +187,23 @@ public static class ListStorable
 
   
     #region Load
-    public static Task<VoidWithError> Load<T>(this List<T> from, Expression<Func<T, object?>> expression) where T : IStorable
+    public static Task<VoidWithError> Load<T>(this T from, Expression<Func<T, object?>> expression) where T : IStorableEntity
+        => new List<T> { from }.Load(expression);
+
+    public static Task<VoidWithError> Load<T>(this List<T> from, Expression<Func<T, object?>> expression) where T : IStorableEntity
     {
         return from.Load([expression]);
     }
-    public static Task<VoidWithError> Load<T>(this List<T> from, List<Expression<Func<T, object?>>> expressions) where T : IStorable
+    public static Task<VoidWithError> Load<T>(this List<T> from, List<Expression<Func<T, object?>>> expressions) where T : IStorableEntity
     {
         return Load(new ResultWithError<List<T>>() { Result = from }, expressions);
     }
-    public static Task<VoidWithError> Load<T>(this ResultWithError<List<T>> from, Expression<Func<T, object?>> expression) where T : IStorable
+    public static Task<VoidWithError> Load<T>(this ResultWithError<List<T>> from, Expression<Func<T, object?>> expression) where T : IStorableEntity
     {
         return Load(from, [expression]);
 
     }
-    public static Task<VoidWithError> Load<T>(this ResultWithError<List<T>> from, List<Expression<Func<T, object?>>> expressions) where T : IStorable
+    public static Task<VoidWithError> Load<T>(this ResultWithError<List<T>> from, List<Expression<Func<T, object?>>> expressions) where T : IStorableEntity
     {
         return LoaderHelper.LoadInternal(from, expressions);
     }

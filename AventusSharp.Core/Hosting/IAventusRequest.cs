@@ -7,6 +7,7 @@ public interface IAventusRequest
 {
     string Method { get; set; }
     string Path { get; set; }
+    string RawPath => Path;
     string QueryString { get; set; }
     string? ContentType { get; set; }
     long? ContentLength { get; set; }

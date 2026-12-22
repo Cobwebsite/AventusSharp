@@ -1,4 +1,5 @@
-﻿using AventusSharp.Data.Manager.DB;
+﻿using AventusSharp.Data.Storage.Relational;
+using AventusSharp.Data.Manager.DB;
 using AventusSharp.Data.Manager.DB.Builders;
 using AventusSharp.Data.Storage.Default;
 using AventusSharp.Data.Storage.Default.TableMember;
@@ -25,7 +26,7 @@ namespace AventusSharp.Data.Storage.Mysql.Queries
             {
                 foreach (TableMemberInfoSql memberInfo in table.Members)
                 {
-                    if (memberInfo is ITableMemberInfoSqlLinkMultiple multiple)
+                    if (memberInfo is ITableMemberInfoSqlLinkMultiple multiple && !RelationalLinkKeys.IsComposite(multiple))
                     {
                         string key = multiple.TableIntermediateKey1 ?? "";
                         string sql = "DELETE FROM " + storage.QuoteIdentifier(multiple.TableIntermediateName ?? "") + " WHERE " + storage.QuoteIdentifier(key) + "=@" + key;

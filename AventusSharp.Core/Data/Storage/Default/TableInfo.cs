@@ -88,6 +88,25 @@ namespace AventusSharp.Data.Storage.Default
         public IReadOnlyList<TableMemberInfoSql> KeyMembers => compositeKeyMembers
             ?? (Primary == null ? [] : [Primary]);
 
+        internal VoidWithError SetMigrationKeyMembers()
+        {
+            VoidWithError result = new();
+            var members = _Members.Values.Where(member => member.IsPrimary).ToArray();
+            if (members.Length > 1)
+            {
+                if (members.Any(member => member.IsNullable || member.IsAutoIncrement))
+                {
+                    result.Errors.Add(new DataError(DataErrorCode.WrongType,
+                        $"Composite primary key columns on {Name} must be required and cannot auto-increment."));
+                }
+                else
+                {
+                    compositeKeyMembers = members;
+                }
+            }
+            return result;
+        }
+
         internal static object ReadCompositeKey(IStorableEntity item)
         {
             if (CompositeKeyReaders.TryGetValue(item.GetType(), out var readKey))

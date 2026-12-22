@@ -1,3 +1,4 @@
+using AventusSharp.Data.Storage.Relational;
 using System.Collections.Generic;
 using System.Data;
 using AventusSharp.Data.Manager.DB;
@@ -24,7 +25,7 @@ internal class Delete
         {
             foreach (TableMemberInfoSql memberInfo in table.Members)
             {
-                if (memberInfo is ITableMemberInfoSqlLinkMultiple multiple)
+                if (memberInfo is ITableMemberInfoSqlLinkMultiple multiple && !RelationalLinkKeys.IsComposite(multiple))
                 {
                     string key = multiple.TableIntermediateKey1 ?? "";
                     string sql = "DELETE FROM " + storage.QuoteIdentifier(multiple.TableIntermediateName ?? "") + " WHERE " + storage.QuoteIdentifier(key) + "=@" + key;

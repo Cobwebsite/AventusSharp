@@ -44,12 +44,21 @@ namespace Data {
         }
     }
 
+    export abstract class StorableString extends StorableBase implements Aventus.IData {
+        public Id: string = "";
+    }
+
     export abstract class StorableTimestamp extends Storable implements Aventus.IData {
         public CreatedDate: Aventus.DateTime = Aventus.DateTime.utcNow;
         public UpdatedDate: Aventus.DateTime = Aventus.DateTime.utcNow;
     }
 
     export abstract class StorableTimestampGuid extends StorableGuid implements Aventus.IData {
+        public CreatedDate: Aventus.DateTime = Aventus.DateTime.utcNow;
+        public UpdatedDate: Aventus.DateTime = Aventus.DateTime.utcNow;
+    }
+
+    export abstract class StorableTimestampString extends StorableString implements Aventus.IData {
         public CreatedDate: Aventus.DateTime = Aventus.DateTime.utcNow;
         public UpdatedDate: Aventus.DateTime = Aventus.DateTime.utcNow;
     }

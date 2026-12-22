@@ -2,6 +2,7 @@ using System.Text;
 using AventusSharp.Routes;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.AspNetCore.Http.Features;
 using Newtonsoft.Json.Linq;
 using NUnit.Framework;
 using AventusSharpTest.Integration.Models;
@@ -16,7 +17,7 @@ public sealed class StorableHttpRoutingTests
     [OneTimeSetUp]
     public void RegisterRouter()
     {
-        var result = RouterMiddleware.Register([typeof(DeviceHttpRouter), typeof(GuidDeviceHttpRouter)]);
+        var result = RouterMiddleware.Register([typeof(DeviceHttpRouter), typeof(GuidDeviceHttpRouter), typeof(StringHttpRouter)]);
         Assert.That(result.Success, Is.True,
             IntegrationEnvironment.ErrorMessages(result.Errors));
     }
@@ -29,6 +30,41 @@ public sealed class StorableHttpRoutingTests
             .RunWithError();
         Assert.That(result.Success, Is.True,
             IntegrationEnvironment.ErrorMessages(result.Errors));
+    }
+
+    [Test]
+    public async Task String_storable_http_crud_preserves_the_escaped_key()
+    {
+        string id = $"sku/NORD+%2F-{Guid.NewGuid():N}";
+        string path = "/http-string/by-id/" + Uri.EscapeDataString(id);
+        var created = await SendJson("POST", "/http-string",
+            JObject.FromObject(new { item = new { Id = id, Name = id + "-create" } }).ToString());
+        Assert.That(JObject.Parse(ReadBody(created))["Result"]!["Id"]!.Value<string>(), Is.EqualTo(id));
+
+        var get = CreateContext("GET", Uri.UnescapeDataString(path));
+        get.Features.Get<IHttpRequestFeature>()!.RawTarget = path + "?test=1";
+        await RouterAdapter.OnRequest(get, () => Task.CompletedTask);
+        Assert.That(JObject.Parse(ReadBody(get))["Result"]!["Id"]!.Value<string>(), Is.EqualTo(id));
+
+        var update = await SendJson("PUT", path,
+            JObject.FromObject(new { item = new { Id = "wrong", Name = id + "-update" } }).ToString());
+        var updated = JObject.Parse(ReadBody(update));
+        Assert.That(updated["Success"]?.Value<bool>(), Is.True, updated.ToString());
+        Assert.That(updated["Result"]!["Id"]!.Value<string>(), Is.EqualTo(id));
+        var many = await SendJson("POST", "/http-string/getbyids", $$"""{"ids":["{{id}}"]}""");
+        Assert.That(JObject.Parse(ReadBody(many))["Result"]![0]!["Name"]!.Value<string>(), Is.EqualTo(id + "-update"));
+        var delete = await Send("DELETE", path);
+        Assert.That(JObject.Parse(ReadBody(delete))["Result"]!.Value<bool>(), Is.True);
+        Assert.That(await StringKeyRecord.GetById(id), Is.Null);
+
+        var batch = new { list = new[] { new { Id = id, Name = id + "-bulk" } } };
+        var createMany = await SendJson("POST", "/http-strings", JObject.FromObject(batch).ToString());
+        Assert.That(JObject.Parse(ReadBody(createMany))["Result"]![0]!["Id"]!.Value<string>(), Is.EqualTo(id));
+        var changes = new { list = new[] { new { Id = id, Name = id + "-bulk-update" } } };
+        var updateMany = await SendJson("PUT", "/http-strings", JObject.FromObject(changes).ToString());
+        Assert.That(JObject.Parse(ReadBody(updateMany))["Result"]![0]!["Name"]!.Value<string>(), Is.EqualTo(id + "-bulk-update"));
+        var deleteMany = await SendJson("DELETE", "/http-strings", $$"""{"ids":["{{id}}"]}""");
+        Assert.That(JObject.Parse(ReadBody(deleteMany))["Result"]!.Value<bool>(), Is.True);
     }
 
     [Test]
@@ -278,7 +314,8 @@ public sealed class StorableHttpRoutingTests
     {
         var context = new DefaultHttpContext();
         context.Request.Method = method;
-        context.Request.Path = path;
+        context.Request.Path = Uri.UnescapeDataString(path);
+        context.Features.Get<IHttpRequestFeature>()!.RawTarget = path;
         context.RequestServices =
             new ServiceCollection().BuildServiceProvider();
         context.Response.Body = new MemoryStream();
@@ -297,5 +334,10 @@ public sealed class StorableHttpRoutingTests
     public sealed class GuidDeviceHttpRouter : StorableGuidRouter<GuidRouteDevice>
     {
         protected override string StorableName() => "http-guid-device";
+    }
+
+    public sealed class StringHttpRouter : StorableStringRouter<StringKeyRecord>
+    {
+        protected override string StorableName() => "http-string";
     }
 }

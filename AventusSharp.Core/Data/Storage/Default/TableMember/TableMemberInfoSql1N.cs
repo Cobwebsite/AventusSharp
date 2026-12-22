@@ -52,7 +52,7 @@ namespace AventusSharp.Data.Storage.Default.TableMember
 
         public override void SetValue(object obj, object? value)
         {
-            if (value is int or Guid or string)
+            if (value is int or Guid or string or System.Runtime.CompilerServices.ITuple)
             {
                 SetKeyValueToStorable(obj, value);
                 return;
@@ -72,12 +72,21 @@ namespace AventusSharp.Data.Storage.Default.TableMember
                 }
                 SetValue(obj, temp);
             }
-            TableLinked?.Primary?.SetValue(temp, value);
+            if (value is System.Runtime.CompilerServices.ITuple tuple && TableLinked is { } table)
+            {
+                for (int i = 0; i < table.KeyMembers.Count; i++) table.KeyMembers[i].SetValue(temp, tuple[i]);
+            }
+            else
+            {
+                TableLinked?.Primary?.SetValue(temp, value);
+            }
         }
 
         public override object? GetSqlValue(object obj)
         {
             object? elementRef = GetValue(obj);
+            if (TableLinked?.KeyMembers.Count > 1 && elementRef is IStorableKey keyed)
+                return keyed.UntypedKey;
             if (elementRef != null && TableLinked?.Primary is TableMemberInfoSql primary
                 && primary is ITableMemberInfoSqlWritable)
             {

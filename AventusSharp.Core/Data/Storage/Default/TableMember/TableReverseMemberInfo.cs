@@ -35,6 +35,8 @@ namespace AventusSharp.Data.Storage.Default.TableMember
 
         public Func<List<int>, Task<ResultWithDataError<List<IStorable>>>>? reverseQueryBuilder;
         private Func<List<object>, Task<ResultWithDataError<List<IStorableEntity>>>>? reverseKeyQueryBuilder;
+        private static readonly MethodInfo CompositeReverseQuery = typeof(TableReverseMemberInfo).GetMethod(
+            nameof(QueryCompositeReverseLink), BindingFlags.Instance | BindingFlags.NonPublic)!;
         public TableMemberInfoSql? reverseMember;
         public Type? ReverseLinkType;
         public bool isSingle = false;
@@ -173,6 +175,12 @@ namespace AventusSharp.Data.Storage.Default.TableMember
                         return result;
                     }
 
+                    if (reverseMember is TableMemberInfoSql1N { TableLinked: { } target } && target.KeyMembers.Count > 1)
+                    {
+                        var method = CompositeReverseQuery.MakeGenericMethod(ReverseLinkType, reverseMember.MemberType);
+                        return await (Task<ResultWithDataError<List<IStorableEntity>>>)method.Invoke(this, [keys, target])!;
+                    }
+
                     ParameterExpression argParam = Expression.Parameter(ReverseLinkType, "t");
                     Expression nameProperty;
                     if (TypeTools.IsPrimitiveType(reverseMember.MemberType))
@@ -182,7 +190,8 @@ namespace AventusSharp.Data.Storage.Default.TableMember
                     else
                     {
                         Expression temp = Expression.PropertyOrField(argParam, reverseMember.Name);
-                        nameProperty = Expression.PropertyOrField(temp, Storable.Id);
+                        string primary = (reverseMember as TableMemberInfoSql1N)?.TableLinked?.Primary?.Name ?? Storable.Id;
+                        nameProperty = Expression.PropertyOrField(temp, primary);
                     }
                     Type keyType = nameProperty.Type;
                     Expression keyList = DatabaseSubBuilder.CreateKeyListExpression(keyType);
@@ -265,6 +274,31 @@ namespace AventusSharp.Data.Storage.Default.TableMember
             SetReverseKey(o, id);
         }
 
+        private async Task<ResultWithDataError<List<IStorableEntity>>> QueryCompositeReverseLink<TSource, TTarget>(
+            List<object> keys, TableInfo target)
+            where TSource : IStorableEntity where TTarget : IStorableEntity
+        {
+            ResultWithDataError<List<IStorableEntity>> result = new();
+            var predicate = target.CreateKeysPredicate<TTarget>(keys);
+            result.Errors.AddRange(predicate.Errors.OfType<DataError>());
+            if (!predicate.Success || predicate.Result == null) return result;
+
+            var source = Expression.Parameter(typeof(TSource), "source");
+            var linked = Expression.PropertyOrField(source, reverseMember!.Name);
+            var body = new ReplaceLinkParameter(predicate.Result.Parameters[0], linked).Visit(predicate.Result.Body);
+            var loaded = await GenericDM.Get<TSource>().CreateQuery<TSource>()
+                .Where(Expression.Lambda<Func<TSource, bool>>(body, source)).RunWithError();
+            result.Errors.AddRange(loaded.Errors.Select(error => error as DataError
+                ?? new DataError(DataErrorCode.UnknownError, error.Message)));
+            result.Result = loaded.Result?.Cast<IStorableEntity>().ToList();
+            return result;
+        }
+
+        private sealed class ReplaceLinkParameter(ParameterExpression parameter, Expression link) : ExpressionVisitor
+        {
+            protected override Expression VisitParameter(ParameterExpression node) => node == parameter ? link : node;
+        }
+
         internal void SetReverseKey(object o, object key)
         {
             if (reverseMember == null)
@@ -275,7 +309,15 @@ namespace AventusSharp.Data.Storage.Default.TableMember
             if (reverseMember is TableMemberInfoSql1N relation)
             {
                 object el = TypeTools.CreateNewObj(reverseMember.MemberType);
-                relation.TableLinked?.Primary?.SetValue(el, key);
+                if (relation.TableLinked is { } target && key is System.Runtime.CompilerServices.ITuple tuple)
+                {
+                    for (int i = 0; i < target.KeyMembers.Count; i++)
+                        target.KeyMembers[i].SetValue(el, tuple[i]);
+                }
+                else
+                {
+                    relation.TableLinked?.Primary?.SetValue(el, key);
+                }
                 reverseMember.SetValue(o, el);
             }
             else

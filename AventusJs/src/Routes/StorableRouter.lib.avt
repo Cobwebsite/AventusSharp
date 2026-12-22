@@ -30,7 +30,7 @@ namespace Routes {
 
         @BindThis()
         public async GetById(id: TKey): Promise<ResultWithError<S>> {
-            const request = new Aventus.HttpRequest(`${this.getPrefix()}/${this.StorableName()}/${id}`, Aventus.HttpMethod.GET);
+            const request = new Aventus.HttpRequest(`${this.getPrefix()}/${this.StorableName()}/${this.formatIdPath(id)}`, Aventus.HttpMethod.GET);
             type TypeResult = S;
             return await request.queryJSON<TypeResult>(this.router);
         }
@@ -45,7 +45,7 @@ namespace Routes {
 
         @BindThis()
         public async Update(id: TKey, body: { item: U; }): Promise<ResultWithError<S>> {
-            const request = new Aventus.HttpRequest(`${this.getPrefix()}/${this.StorableName()}/${id}`, Aventus.HttpMethod.PUT);
+            const request = new Aventus.HttpRequest(`${this.getPrefix()}/${this.StorableName()}/${this.formatIdPath(id)}`, Aventus.HttpMethod.PUT);
             request.setBody(body);
             type TypeResult = S;
             return await request.queryJSON<TypeResult>(this.router);
@@ -61,7 +61,7 @@ namespace Routes {
 
         @BindThis()
         public async Delete(id: TKey): Promise<ResultWithError<boolean>> {
-            const request = new Aventus.HttpRequest(`${this.getPrefix()}/${this.StorableName()}/${id}`, Aventus.HttpMethod.DELETE);
+            const request = new Aventus.HttpRequest(`${this.getPrefix()}/${this.StorableName()}/${this.formatIdPath(id)}`, Aventus.HttpMethod.DELETE);
             type TypeResult = boolean;
             return await request.queryJSON<TypeResult>(this.router);
         }
@@ -74,7 +74,17 @@ namespace Routes {
             return await request.queryJSON<TypeResult>(this.router);
         }
 
+        protected formatIdPath(id: TKey): string {
+            return String(id);
+        }
+
         public abstract StorableName(): string;
+    }
+
+    export abstract class StorableStringRouter<T extends Aventus.IData & { Id: string }> extends StorableRouter<T, T, T, T, string> {
+        protected override formatIdPath(id: string): string {
+            return "by-id/" + encodeURIComponent(id);
+        }
     }
 
     export abstract class StorableGuidRouter<T extends Aventus.IData, U extends Request | T = T, R extends Resource | T = T, S extends Resource | T = R> extends StorableRouter<T, U, R, S, string> {

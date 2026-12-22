@@ -493,6 +493,27 @@ namespace AventusSharp.Data.Manager.DB
 
         protected override Expression VisitBinary(BinaryExpression b)
         {
+            if (b.NodeType is ExpressionType.Equal or ExpressionType.NotEqual
+                && (GetDirectQueryMember(b.Left) as ITableMemberInfoSqlLinkSingle
+                    ?? GetDirectQueryMember(b.Right) as ITableMemberInfoSqlLinkSingle)?.TableLinked is { } linked
+                && linked.KeyMembers.Count > 1
+                && b.Left.Type == b.Right.Type
+                && b.Left is not ConstantExpression { Value: null }
+                && b.Right is not ConstantExpression { Value: null })
+            {
+                Expression? comparison = null;
+                foreach (var key in linked.KeyMembers)
+                {
+                    var left = Expression.PropertyOrField(b.Left, key.Name);
+                    var right = Expression.PropertyOrField(b.Right, key.Name);
+                    var part = Expression.MakeBinary(b.NodeType, left, right);
+                    comparison = comparison == null ? part : b.NodeType == ExpressionType.Equal
+                        ? Expression.AndAlso(comparison, part)
+                        : Expression.OrElse(comparison, part);
+                }
+                return Visit(comparison!);
+            }
+
             IWhereRootGroup? currentGroupSave = currentGroup;
             WhereGroup newGroup = new();
             AddToParentGroup(newGroup);

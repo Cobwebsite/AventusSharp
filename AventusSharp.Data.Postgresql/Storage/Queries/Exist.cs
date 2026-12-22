@@ -1,3 +1,4 @@
+using AventusSharp.Data.Storage.Relational;
 using System;
 using System.Collections.Generic;
 using AventusSharp.Data.Manager.DB;
@@ -24,7 +25,7 @@ public class Exist
                 {
                     continue;
                 }
-                joins.Add("LEFT OUTER JOIN " + storage.QuoteIdentifier(databaseQueryBuilderInfo.TableInfo.SqlTableName) + " " + databaseQueryBuilderInfo.Alias + " ON " + baseInfo.Alias + "." + storage.QuoteIdentifier(tableMemberInfo.SqlName) + "=" + databaseQueryBuilderInfo.Alias + "." + storage.QuoteIdentifier(databaseQueryBuilderInfo.TableInfo.Primary?.SqlName ?? ""));
+                joins.Add("LEFT OUTER JOIN " + storage.QuoteIdentifier(databaseQueryBuilderInfo.TableInfo.SqlTableName) + " " + databaseQueryBuilderInfo.Alias + " ON " + RelationalLinkKeys.Join(storage, tableMemberInfo, databaseQueryBuilderInfo.TableInfo, baseInfo.Alias, databaseQueryBuilderInfo.Alias));
                 path.Add(tableMemberInfo.Name);
                 types.Add(tableMemberInfo.MemberType);
                 loadInfo(databaseQueryBuilderInfo, path, types);

@@ -272,12 +272,18 @@ namespace AventusSharp.WebSocket
                             }
                             else
                             {
-                                string value = match.Groups[parameter.positionUrl + 1].Value;
+                                var capture = match.Groups[parameter.positionUrl + 1];
+                                bool encodedParameters = routeInfo.router is AventusSharp.Routes.IEncodedRouteParameters
+                                    && parameter.type == typeof(string);
+                                string value = encodedParameters ? path.Substring(capture.Index, capture.Length) : capture.Value;
                                 try
                                 {
-                                    param[parameter.positionCSharp] = parameter.type == typeof(Guid) && Guid.TryParseExact(value, "D", out Guid guid)
-                                        ? guid
-                                        : Convert.ChangeType(value, parameter.type);
+                                    if (encodedParameters)
+                                        param[parameter.positionCSharp] = Uri.UnescapeDataString(value);
+                                    else
+                                        param[parameter.positionCSharp] = parameter.type == typeof(Guid) && Guid.TryParseExact(value, "D", out Guid guid)
+                                            ? guid
+                                            : Convert.ChangeType(value, parameter.type);
                                 }
                                 catch (Exception)
                                 {

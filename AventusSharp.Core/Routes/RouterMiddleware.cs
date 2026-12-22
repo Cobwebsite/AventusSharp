@@ -433,7 +433,8 @@ namespace AventusSharp.Routes
 
                 if (routerInfo.method.ToString().ToLower() == context.Request.Method.ToLower())
                 {
-                    Match match = routerInfo.pattern.Match(url);
+                    bool encodedParameters = routerInfo.router is IEncodedRouteParameters;
+                    Match match = routerInfo.pattern.Match(encodedParameters ? context.Request.RawPath : url);
                     if (match.Success)
                     {
                         if (config.PrintTrigger)
@@ -522,9 +523,12 @@ namespace AventusSharp.Routes
                                         string value = match.Groups[parameter.positionUrl + 1].Value;
                                         try
                                         {
-                                            param[parameter.positionCSharp] = parameter.type == typeof(Guid) && Guid.TryParseExact(value, "D", out Guid guid)
-                                                ? guid
-                                                : System.Convert.ChangeType(value, parameter.type);
+                                            if (encodedParameters && parameter.type == typeof(string))
+                                                param[parameter.positionCSharp] = Uri.UnescapeDataString(value);
+                                            else
+                                                param[parameter.positionCSharp] = parameter.type == typeof(Guid) && Guid.TryParseExact(value, "D", out Guid guid)
+                                                    ? guid
+                                                    : System.Convert.ChangeType(value, parameter.type);
                                         }
                                         catch (Exception)
                                         {

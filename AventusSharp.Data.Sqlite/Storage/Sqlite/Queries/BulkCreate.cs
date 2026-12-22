@@ -1,4 +1,5 @@
-﻿using AventusSharp.Data.Manager.DB;
+﻿using AventusSharp.Data.Storage.Relational;
+using AventusSharp.Data.Manager.DB;
 using AventusSharp.Data.Manager.DB.Builders;
 using AventusSharp.Data.Storage.Default;
 using AventusSharp.Data.Storage.Default.TableMember;
@@ -35,6 +36,17 @@ namespace AventusSharp.Data.Storage.Sqlite.Queries
                         }
                     }
 
+
+                    if (member is ITableMemberInfoSqlLinkSingle single && RelationalLinkKeys.IsComposite(single))
+                    {
+                        foreach (var parameter in RelationalLinkKeys.ForeignKeyParameters(member, "", []))
+                        {
+                            columns.Add(storage.QuoteIdentifier(parameter.Name));
+                            values.Add("@" + parameter.Name);
+                            paramsInfos.Add(parameter);
+                        }
+                        continue;
+                    }
 
                     if (member is ITableMemberInfoSqlWritable memberBasic)
                     {

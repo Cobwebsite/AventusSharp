@@ -1,5 +1,6 @@
 using AventusSharp.Hosting;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.Features;
 
 namespace AventusSharp.AspNetCore.Hosting;
 
@@ -16,6 +17,20 @@ public sealed class AventusRequest : IAventusRequest
     {
         get => request.Path.Value ?? string.Empty;
         set => request.Path = value;
+    }
+    public string RawPath
+    {
+        get
+        {
+            var raw = request.HttpContext.Features.Get<IHttpRequestFeature>()?.RawTarget;
+            if (string.IsNullOrEmpty(raw) || raw[0] != '/') return Path;
+            int queryIndex = raw.IndexOf('?');
+            if (queryIndex >= 0) raw = raw[..queryIndex];
+            string pathBase = request.PathBase.ToUriComponent();
+            return raw.StartsWith(pathBase + "/", System.StringComparison.OrdinalIgnoreCase)
+                ? raw[pathBase.Length..]
+                : raw;
+        }
     }
     public string QueryString
     {

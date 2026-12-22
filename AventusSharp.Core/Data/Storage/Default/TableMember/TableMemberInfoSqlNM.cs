@@ -179,6 +179,13 @@ namespace AventusSharp.Data.Storage.Default.TableMember
             return GetValue(obj);
         }
 
+        internal void SetLoadedCollection(object owner, IEnumerable<IStorableEntity> items)
+        {
+            IList values = (IList)Activator.CreateInstance(typeof(List<>).MakeGenericType(TableLinkedType!))!;
+            foreach (var item in items) values.Add(item);
+            SetValue(owner, values);
+        }
+
         protected override void SetSqlValue(object obj, string? value)
         {
             List<int> ids = new();

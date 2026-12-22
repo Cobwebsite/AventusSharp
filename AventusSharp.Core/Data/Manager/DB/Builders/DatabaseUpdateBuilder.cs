@@ -19,6 +19,7 @@ namespace AventusSharp.Data.Manager.DB.Builders
         public List<TableReverseMemberInfo> ReverseMembers { get; set; } = new();
 
         public List<TableMemberInfoSql> ToCheckBefore { get; set; } = new();
+        public List<TableMemberInfoSql> CompositeCollections { get; } = new();
 
         public DatabaseUpdateBuilderInfo(string querySql)
         {

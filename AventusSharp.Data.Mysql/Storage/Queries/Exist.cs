@@ -1,4 +1,5 @@
-﻿using AventusSharp.Data.Manager.DB;
+﻿using AventusSharp.Data.Storage.Relational;
+using AventusSharp.Data.Manager.DB;
 using AventusSharp.Data.Manager.DB.Builders;
 using AventusSharp.Data.Storage.Default.TableMember;
 using System;
@@ -24,7 +25,7 @@ namespace AventusSharp.Data.Storage.Mysql.Queries
                     {
                         continue;
                     }
-                    joins.Add("LEFT OUTER JOIN " + storage.QuoteIdentifier(databaseQueryBuilderInfo.TableInfo.SqlTableName) + " " + databaseQueryBuilderInfo.Alias + " ON " + baseInfo.Alias + "." + storage.QuoteIdentifier(tableMemberInfo.SqlName) + "=" + databaseQueryBuilderInfo.Alias + "." + storage.QuoteIdentifier(databaseQueryBuilderInfo.TableInfo.Primary?.SqlName ?? ""));
+                    joins.Add("LEFT OUTER JOIN " + storage.QuoteIdentifier(databaseQueryBuilderInfo.TableInfo.SqlTableName) + " " + databaseQueryBuilderInfo.Alias + " ON " + RelationalLinkKeys.Join(storage, tableMemberInfo, databaseQueryBuilderInfo.TableInfo, baseInfo.Alias, databaseQueryBuilderInfo.Alias));
                     path.Add(tableMemberInfo.Name);
                     types.Add(tableMemberInfo.MemberType);
                     loadInfo(databaseQueryBuilderInfo, path, types);

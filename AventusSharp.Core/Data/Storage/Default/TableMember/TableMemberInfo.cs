@@ -77,12 +77,10 @@ namespace AventusSharp.Data.Storage.Default.TableMember
         public async Task<List<GenericError>> IsValid(object? o, object? rootValue, StorableAction action)
         {
             List<GenericError> errors = new();
-            IStorable? storable = null;
-            if (rootValue is IStorable storableTemp)
+            ValidationContext context = new(Name, MemberType, ReflectedType, TableInfo, action, null)
             {
-                storable = storableTemp;
-            }
-            ValidationContext context = new(Name, MemberType, ReflectedType, TableInfo, action, storable);
+                Entity = rootValue as IStorableEntity
+            };
             foreach (var validationAttribute in ValidationAttributes)
             {
                 ValidationResult result = await validationAttribute.IsValid(o, context);

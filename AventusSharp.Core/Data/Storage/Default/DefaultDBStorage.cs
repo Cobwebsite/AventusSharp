@@ -1444,6 +1444,38 @@ namespace AventusSharp.Data.Storage.Default
                 string alias = member.Value.Alias;
                 TableMemberInfoSql memberInfo = member.Key;
                 string key = alias + "*" + memberInfo.SqlName;
+                if (memberInfo is TableMemberInfoSql1N single && RelationalLinkKeys.IsComposite(single))
+                {
+                    var target = single.TableLinked!;
+                    object? linkedKey = ReadTableKey(target, itemFields, key + "_");
+                    if (linkedKey != null)
+                    {
+                        object? linked = null;
+                        if (info.joins.TryGetValue(memberInfo, out var joined))
+                            linked = await result.ExtractAsync(() => CreateObject(joined, itemFields, memberInfo.IsNullable));
+                        else if (target.DM is IDatabaseDM targetManager && !ReferenceEquals(targetManager.Storage, this))
+                        {
+                            memberInfo.SetValue(o, linkedKey);
+                            hasValue = true;
+                            continue;
+                        }
+                        else if (target.DM is IKeyedLinkManager manager)
+                            linked = await result.ExtractAsync(() => manager.LoadLinkWithError(linkedKey));
+                        memberInfo.SetValue(o, linked);
+                        hasValue |= linked != null;
+                    }
+                    continue;
+                }
+                if (memberInfo is TableMemberInfoSqlNM multiple && RelationalLinkKeys.IsComposite(multiple))
+                {
+                    object? ownerKey = ReadTableKey(memberInfo.TableInfo, itemFields, alias + "*");
+                    if (ownerKey != null)
+                    {
+                        await result.RunAsync(() => LoadCompositeCollection(o, multiple, ownerKey));
+                        hasValue = true;
+                    }
+                    continue;
+                }
                 if (itemFields.ContainsKey(key))
                 {
                     if (memberInfo is TableMemberInfoSqlBasic || memberInfo is TableMemberInfoSql1NInt || memberInfo is CustomTableMember)
@@ -1785,6 +1817,8 @@ namespace AventusSharp.Data.Storage.Default
                 result.Run(() => table.PrepareMembers(member).ToGeneric());
                 table.AddMember(member);
             }
+            result.Run(table.SetMigrationKeyMembers);
+            if (!result.Success) return result;
             List<string> sqls = PrepareSQLCreateTable(table);
             foreach (string sql in sqls)
             {
@@ -1966,6 +2000,8 @@ namespace AventusSharp.Data.Storage.Default
         {
             VoidWithError result = new();
             var link = (ITableMemberInfoSqlLinkMultiple)member;
+            if (RelationalLinkKeys.IsComposite(link))
+                return await WriteCompositeCollection(member, link, item, item.UntypedKey, replace: false);
             object? value = member.GetValue(item);
             IEnumerable? values = value as IEnumerable;
             if (value is IDictionary dictionary) values = dictionary.Values;
@@ -2012,6 +2048,81 @@ namespace AventusSharp.Data.Storage.Default
                     parameters[linked.ParameterName] = linkedKey is Guid uuid ? uuid.ToString("D") : linkedKey;
                 }
                 await result.RunAsync(() => Execute(command, parameters));
+                if (!result.Success) return result;
+            }
+            return result;
+        }
+
+        private Dictionary<ParamsInfo, QueryParameterType> LinkKeyParameters(
+            TableInfo table, object key, string prefix)
+        {
+            var parameters = new Dictionary<ParamsInfo, QueryParameterType>();
+            for (int index = 0; index < table.KeyMembers.Count; index++)
+            {
+                var member = table.KeyMembers[index];
+                object? value = key is System.Runtime.CompilerServices.ITuple tuple ? tuple[index] : key;
+                parameters[new ParamsInfo
+                {
+                    Name = prefix + index,
+                    DbType = ((ITableMemberInfoSqlWritable)member).SqlType,
+                    Value = member.TransformQueryValue(value)
+                }] = QueryParameterType.Normal;
+            }
+            return parameters;
+        }
+
+        private string OwnerLinkCondition(ITableMemberInfoSqlLinkMultiple link, TableInfo owner)
+            => string.Join(" AND ", owner.KeyMembers.Select((key, index) =>
+                QuoteIdentifier(RelationalLinkKeys.IntermediateColumn(link, key, true)) + " = @owner" + index));
+
+        private async Task<VoidWithError> LoadCompositeCollection(object owner, TableMemberInfoSqlNM link, object key)
+        {
+            VoidWithError result = new();
+            var target = link.TableLinked!;
+            string columns = string.Join(", ", target.KeyMembers.Select(member =>
+                QuoteIdentifier(RelationalLinkKeys.IntermediateColumn(link, member, false)) + " AS " + QuoteIdentifier(member.SqlName)));
+            string sql = "SELECT " + columns + " FROM " + QuoteIdentifier(link.TableIntermediateName!)
+                + " WHERE " + OwnerLinkCondition(link, link.TableInfo);
+            var rows = await result.ExtractAsync(() =>
+                QueryGeneric(StorableAction.Read, sql, LinkKeyParameters(link.TableInfo, key, "owner")));
+            if (rows == null) return result;
+
+            if (target.DM is IKeyedLinkManager manager)
+            {
+                var keys = rows.Select(row => ReadTableKey(target, row)).OfType<object>().ToList();
+                var items = await result.ExtractAsync(() => manager.LoadLinksWithError(keys));
+                if (items != null) link.SetLoadedCollection(owner, items);
+            }
+            return result;
+        }
+
+        private async Task<VoidWithError> WriteCompositeCollection(TableMemberInfoSql member,
+            ITableMemberInfoSqlLinkMultiple link, object item, object ownerKey, bool replace)
+        {
+            VoidWithError result = new();
+            var owner = member.TableInfo;
+            var target = link.TableLinked!;
+            string table = QuoteIdentifier(link.TableIntermediateName!);
+            var ownerParameters = LinkKeyParameters(owner, ownerKey, "owner");
+            if (replace)
+            {
+                await result.RunAsync(() => QueryGeneric(StorableAction.Delete,
+                    "DELETE FROM " + table + " WHERE " + OwnerLinkCondition(link, owner), ownerParameters));
+                if (!result.Success) return result;
+            }
+            object? value = member.GetValue(item);
+            IEnumerable? values = value is IDictionary dictionary ? dictionary.Values : value as IEnumerable;
+            if (values == null) return result;
+            var keys = values.Cast<object>().Select(value => value is IStorableKey entry ? entry.UntypedKey : value).Distinct();
+            var columns = owner.KeyMembers.Select(key => RelationalLinkKeys.IntermediateColumn(link, key, true))
+                .Concat(target.KeyMembers.Select(key => RelationalLinkKeys.IntermediateColumn(link, key, false)));
+            foreach (object targetKey in keys)
+            {
+                var parameters = ownerParameters.Concat(LinkKeyParameters(target, targetKey, "target"))
+                    .ToDictionary(entry => entry.Key, entry => entry.Value);
+                string sql = "INSERT INTO " + table + " (" + string.Join(", ", columns.Select(QuoteIdentifier))
+                    + ") VALUES (" + string.Join(", ", parameters.Keys.Select(parameter => "@" + parameter.Name)) + ")";
+                await result.RunAsync(() => QueryGeneric(StorableAction.Create, sql, parameters));
                 if (!result.Success) return result;
             }
             return result;
@@ -2087,7 +2198,16 @@ namespace AventusSharp.Data.Storage.Default
                 }
             }
 
-            await result.RunAsync(() => CheckReverseLinkAfterCreate(createBuilder.info.ReverseMembers, item, key));
+            for (TableInfo? table = createBuilder.TableInfo; table != null && result.Success; table = table.Parent)
+            {
+                foreach (var member in table.Members)
+                {
+                    if (member is ITableMemberInfoSqlLinkMultiple link && RelationalLinkKeys.IsComposite(link))
+                        await result.RunAsync(() => WriteCompositeCollection(member, link, item, key, replace: false));
+                    if (!result.Success) return result;
+                }
+            }
+            if (result.Success) await result.RunAsync(() => CheckReverseLinkAfterCreate(createBuilder.info.ReverseMembers, item, key));
             #endregion
 
             return result;
@@ -2357,7 +2477,7 @@ namespace AventusSharp.Data.Storage.Default
                 keys.Add(key);
             }
 
-            List<IStorable> storableToDeleted = new List<IStorable>();
+            List<IStorableEntity> storableToDeleted = new();
             await result.RunAsync(() => CheckAutoCUDBeforeUpdate(updateInfo.ToCheckBefore, item, keys, table, updateBuilder.DM, storableToDeleted));
             if (!result.Success)
             {
@@ -2441,14 +2561,20 @@ namespace AventusSharp.Data.Storage.Default
             #endregion
             result.Result = keys;
 
-            foreach (IStorable storable in storableToDeleted)
+            foreach (var member in updateInfo.CompositeCollections)
             {
-                List<GenericError> resultError = await storable.DeleteWithError();
-                if (resultError.Count != 0)
+                foreach (object key in keys)
                 {
-                    result.Errors.AddRange(resultError);
-                    return result;
+                    await result.RunAsync(() => WriteCompositeCollection(
+                        member, (ITableMemberInfoSqlLinkMultiple)member, item, key, replace: true));
+                    if (!result.Success) return result;
                 }
+            }
+
+            foreach (var storable in storableToDeleted)
+            {
+                await result.RunAsync(() => PersistEntityWithError(storable, StorableAction.Delete));
+                if (!result.Success) return result;
             }
 
             return result;
@@ -2473,7 +2599,7 @@ namespace AventusSharp.Data.Storage.Default
             }
         }
 
-        protected async Task<VoidWithError> CheckAutoCUDBeforeUpdate<X>(List<TableMemberInfoSql> members, X item, List<object> keys, TableInfo table, IGenericDM DM, List<IStorable> storableToDeleted) where X : IStorableEntity
+        protected async Task<VoidWithError> CheckAutoCUDBeforeUpdate<X>(List<TableMemberInfoSql> members, X item, List<object> keys, TableInfo table, IGenericDM DM, List<IStorableEntity> storableToDeleted) where X : IStorableEntity
         {
             VoidWithError result = new VoidWithError();
             if (members.Count == 0)
@@ -2486,24 +2612,22 @@ namespace AventusSharp.Data.Storage.Default
                 return result;
             }
             DatabaseQueryBuilder<X> queryBuilder = new DatabaseQueryBuilder<X>(table, this, DM);
-            if (table.Primary != null)
-            {
-                ParameterExpression itemParameter = Expression.Parameter(typeof(X), "item");
-                queryBuilder.Field(Expression.Lambda(Expression.PropertyOrField(itemParameter, table.Primary.Name), itemParameter));
-            }
+            ParameterExpression itemParameter = Expression.Parameter(typeof(X), "item");
+            foreach (var primary in table.KeyMembers)
+                queryBuilder.Field(Expression.Lambda(Expression.PropertyOrField(itemParameter, primary.Name), itemParameter));
             foreach (TableMemberInfoSql member in members)
             {
                 if (member is ITableMemberInfoSqlLinkSingle)
                 {
                     ParameterExpression argParam = Expression.Parameter(typeof(X), "t");
-                    MemberExpression fieldProperty = Expression.Property(argParam, member.SqlName);
+                    MemberExpression fieldProperty = Expression.PropertyOrField(argParam, member.Name);
                     LambdaExpression lambda = Expression.Lambda(fieldProperty, argParam);
                     queryBuilder.Field(lambda);
                 }
                 else if (member is ITableMemberInfoSqlLinkMultiple)
                 {
                     ParameterExpression argParam = Expression.Parameter(typeof(X), "t");
-                    MemberExpression fieldProperty = Expression.Property(argParam, member.SqlName);
+                    MemberExpression fieldProperty = Expression.PropertyOrField(argParam, member.Name);
                     LambdaExpression lambda = Expression.Lambda(fieldProperty, argParam);
                     queryBuilder.Field(lambda);
                 }
@@ -2516,11 +2640,19 @@ namespace AventusSharp.Data.Storage.Default
                 return result;
             }
 
-            Func<IStorable, TableMemberInfoSql, Dictionary<int, IStorable>, Task<bool>> manageStorable = async (currentStorable, member, oldValues) =>
+            Func<IStorableEntity, TableMemberInfoSql, Dictionary<object, IStorableEntity>, Task<bool>> manageStorable = async (currentStorable, member, oldValues) =>
             {
-                if (currentStorable.Id == 0 && member.IsAutoCreate)
+                if (currentStorable is not IStorable legacy)
                 {
-                    List<GenericError> resultError = await currentStorable.CreateWithError();
+                    var manager = result.Extract(() => GenericDM.GetWithError(currentStorable.GetType()));
+                    if (manager is IKeyedLinkManager keyedManager)
+                        await result.RunAsync(() => keyedManager.PersistLinkWithError(currentStorable, member.IsAutoCreate, member.IsAutoUpdate));
+                    oldValues.Remove(currentStorable.UntypedKey);
+                    return result.Success;
+                }
+                if (legacy.Id == 0 && member.IsAutoCreate)
+                {
+                    List<GenericError> resultError = await legacy.CreateWithError();
                     if (resultError.Count != 0)
                     {
                         result.Errors.AddRange(resultError);
@@ -2529,15 +2661,15 @@ namespace AventusSharp.Data.Storage.Default
                 }
                 else if (member.IsAutoUpdate)
                 {
-                    List<GenericError> resultError = await currentStorable.UpdateWithError();
+                    List<GenericError> resultError = await legacy.UpdateWithError();
                     if (resultError.Count != 0)
                     {
                         result.Errors.AddRange(resultError);
                         return false;
                     }
-                    if (oldValues.ContainsKey(currentStorable.Id))
+                    if (oldValues.ContainsKey(currentStorable.UntypedKey))
                     {
-                        oldValues.Remove(currentStorable.Id);
+                        oldValues.Remove(currentStorable.UntypedKey);
                     }
                 }
                 return true;
@@ -2548,18 +2680,18 @@ namespace AventusSharp.Data.Storage.Default
             {
                 if (member is ITableMemberInfoSqlLinkSingle)
                 {
-                    Dictionary<int, IStorable> oldValues = new Dictionary<int, IStorable>();
+                    Dictionary<object, IStorableEntity> oldValues = new Dictionary<object, IStorableEntity>();
                     foreach (X itemTemp in resultTemp.Result)
                     {
                         object? valueTemp = member.GetValue(itemTemp);
-                        if (valueTemp is IStorable storableTemp && !oldValues.ContainsKey(storableTemp.Id))
+                        if (valueTemp is IStorableEntity storableTemp && !oldValues.ContainsKey(storableTemp.UntypedKey))
                         {
-                            oldValues[storableTemp.Id] = storableTemp;
+                            oldValues[storableTemp.UntypedKey] = storableTemp;
                         }
                     }
 
                     object? currentValue = member.GetValue(item);
-                    if (currentValue is IStorable currentStorable)
+                    if (currentValue is IStorableEntity currentStorable)
                     {
                         if (!await manageStorable(currentStorable, member, oldValues))
                         {
@@ -2569,7 +2701,7 @@ namespace AventusSharp.Data.Storage.Default
 
                     if (member.IsAutoDelete)
                     {
-                        foreach (KeyValuePair<int, IStorable> oldValuePair in oldValues)
+                        foreach (KeyValuePair<object, IStorableEntity> oldValuePair in oldValues)
                         {
                             storableToDeleted.Add(oldValuePair.Value);
                         }
@@ -2578,7 +2710,7 @@ namespace AventusSharp.Data.Storage.Default
                 }
                 else if (member is ITableMemberInfoSqlLinkMultiple)
                 {
-                    Dictionary<int, IStorable> oldValues = new Dictionary<int, IStorable>();
+                    Dictionary<object, IStorableEntity> oldValues = new Dictionary<object, IStorableEntity>();
                     foreach (X itemTemp in resultTemp.Result)
                     {
                         object? o = member.GetValue(itemTemp);
@@ -2586,9 +2718,9 @@ namespace AventusSharp.Data.Storage.Default
                         {
                             foreach (object itemLink in listLinkOld)
                             {
-                                if (itemLink is IStorable storableTemp && !oldValues.ContainsKey(storableTemp.Id))
+                                if (itemLink is IStorableEntity storableTemp && !oldValues.ContainsKey(storableTemp.UntypedKey))
                                 {
-                                    oldValues[storableTemp.Id] = storableTemp;
+                                    oldValues[storableTemp.UntypedKey] = storableTemp;
                                 }
                             }
                         }
@@ -2596,9 +2728,9 @@ namespace AventusSharp.Data.Storage.Default
                         {
                             foreach (DictionaryEntry? itemLink in dicoLinkOld)
                             {
-                                if (itemLink.Value.Value is IStorable storableTemp && !oldValues.ContainsKey(storableTemp.Id))
+                                if (itemLink.Value.Value is IStorableEntity storableTemp && !oldValues.ContainsKey(storableTemp.UntypedKey))
                                 {
-                                    oldValues[storableTemp.Id] = storableTemp;
+                                    oldValues[storableTemp.UntypedKey] = storableTemp;
                                 }
                             }
                         }
@@ -2610,7 +2742,7 @@ namespace AventusSharp.Data.Storage.Default
                     {
                         foreach (object itemLink in listLink)
                         {
-                            if (itemLink is IStorable currentStorable)
+                            if (itemLink is IStorableEntity currentStorable)
                             {
                                 if (!await manageStorable(currentStorable, member, oldValues))
                                 {
@@ -2624,7 +2756,7 @@ namespace AventusSharp.Data.Storage.Default
                     {
                         foreach (DictionaryEntry? itemLink in dicoLink)
                         {
-                            if (itemLink.Value.Value is IStorable currentStorable)
+                            if (itemLink.Value.Value is IStorableEntity currentStorable)
                             {
                                 if (!await manageStorable(currentStorable, member, oldValues))
                                 {
@@ -2637,7 +2769,7 @@ namespace AventusSharp.Data.Storage.Default
 
                     if (member.IsAutoDelete)
                     {
-                        foreach (KeyValuePair<int, IStorable> oldValuePair in oldValues)
+                        foreach (KeyValuePair<object, IStorableEntity> oldValuePair in oldValues)
                         {
                             storableToDeleted.Add(oldValuePair.Value);
                         }

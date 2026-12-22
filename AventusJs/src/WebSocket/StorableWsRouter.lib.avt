@@ -52,11 +52,11 @@ namespace WebSocket {
                 GetAll: new StorableWsRouter_GetAll<R>(this.endpoint, this.getPrefix, this.StorableName),
                 Create: new StorableWsRouter_Create<S>(this.endpoint, this.getPrefix, this.StorableName),
                 CreateMany: new StorableWsRoute_CreateMany<S>(this.endpoint, this.getPrefix, this.StorableName),
-                GetById: new StorableWsRouter_GetById<S>(this.endpoint, this.getPrefix, this.StorableName, this.idType),
+                GetById: new StorableWsRouter_GetById<S>(this.endpoint, this.getPrefix, this.StorableName, this.idType, this.idPathPrefix),
                 GetByIds: new StorableWsRouter_GetByIds<S>(this.endpoint, this.getPrefix, this.StorableName),
-                Update: new StorableWsRouter_Update<S>(this.endpoint, this.getPrefix, this.StorableName, this.idType),
+                Update: new StorableWsRouter_Update<S>(this.endpoint, this.getPrefix, this.StorableName, this.idType, this.idPathPrefix),
                 UpdateMany: new StorableWsRoute_UpdateMany<S>(this.endpoint, this.getPrefix, this.StorableName),
-                Delete: new StorableWsRouter_Delete<TKey>(this.endpoint, this.getPrefix, this.StorableName, this.idType),
+                Delete: new StorableWsRouter_Delete<TKey>(this.endpoint, this.getPrefix, this.StorableName, this.idType, this.idPathPrefix),
                 DeleteMany: new StorableWsRoute_DeleteMany<TKey>(this.endpoint, this.getPrefix, this.StorableName),
             } as __Route;
         }
@@ -90,7 +90,7 @@ namespace WebSocket {
 
         public async GetById(id: TKey, options: WsRouteSendOptions = {}): Promise<ExtractResponse<StorableWsRouter_GetById<S>>> {
             const info: SocketSendMessageOptions = {
-                channel: `${this.getPrefix()}/${this.StorableName()}/${id}`,
+                channel: `${this.getPrefix()}/${this.StorableName()}/${this.formatIdPath(id)}`,
                 ...options,
             };
             return await this.endpoint.sendMessageAndWait<ExtractResponse<StorableWsRouter_GetById<S>>>(info);
@@ -107,7 +107,7 @@ namespace WebSocket {
 
         public async Update(id: TKey, body: { request: StorableWsRouter__Request<T, U>; }, options: WsRouteSendOptions = {}): Promise<ExtractResponse<StorableWsRouter_Update<S>>> {
             const info: SocketSendMessageOptions = {
-                channel: `${this.getPrefix()}/${this.StorableName()}/${id}/Update`,
+                channel: `${this.getPrefix()}/${this.StorableName()}/${this.formatIdPath(id)}/Update`,
                 body: body,
                 ...options,
             };
@@ -125,7 +125,7 @@ namespace WebSocket {
 
         public async Delete(id: TKey, options: WsRouteSendOptions = {}): Promise<ExtractResponse<StorableWsRouter_Delete<TKey>>> {
             const info: SocketSendMessageOptions = {
-                channel: `${this.getPrefix()}/${this.StorableName()}/${id}/Delete`,
+                channel: `${this.getPrefix()}/${this.StorableName()}/${this.formatIdPath(id)}/Delete`,
                 ...options,
             };
             return await this.endpoint.sendMessageAndWait<ExtractResponse<StorableWsRouter_Delete<TKey>>>(info);
@@ -139,7 +139,29 @@ namespace WebSocket {
             };
             return await this.endpoint.sendMessageAndWait<ExtractResponse<StorableWsRoute_DeleteMany<TKey>>>(info);
         }
+        protected get idPathPrefix(): string {
+            return "";
+        }
+
+        protected formatIdPath(id: TKey): string {
+            return this.idPathPrefix + String(id);
+        }
+
         public abstract StorableName(): string;
+    }
+
+    export abstract class StorableStringWsRouter<T extends Aventus.IData & { Id: string }> extends StorableWsRouter<T, T, T, T, StorableWsRouter__Routes<T, T, T, T, string>, string> {
+        protected override get idType(): "string" {
+            return "string";
+        }
+
+        protected override get idPathPrefix(): string {
+            return "by-id/";
+        }
+
+        protected override formatIdPath(id: string): string {
+            return this.idPathPrefix + encodeURIComponent(id);
+        }
     }
 
     export abstract class StorableGuidWsRouter<T extends Aventus.IData & { Id: string }, U extends Request | T | StorableWsRouter__Routes<T> = T, R extends Resource | T = T, S extends Resource | T = R, __Route extends StorableWsRouter__Routes<T, U, R, S, string> = StorableWsRouter__Routes<T, U, R, S, string>> extends StorableWsRouter<T, U, R, S, __Route, string> {
@@ -183,7 +205,7 @@ namespace WebSocket {
     export class StorableWsRouter_GetById<T> extends WsEvent<T> {
 
         public StorableName: () => string;
-        public constructor(endpoint: EndPoint, getPrefix: () => string, StorableName: () => string, private idType: "number" | "string" = "number") {
+        public constructor(endpoint: EndPoint, getPrefix: () => string, StorableName: () => string, private idType: "number" | "string" = "number", private idPathPrefix = "") {
             super(endpoint, getPrefix);
             this.StorableName = StorableName;
         }
@@ -192,7 +214,7 @@ namespace WebSocket {
          * @inheritdoc
          */
         protected override path(): string {
-            return `${this.getPrefix()}/${this.StorableName()}/{id:${this.idType}}`;
+            return `${this.getPrefix()}/${this.StorableName()}/${this.idPathPrefix}{id:${this.idType}}`;
         }
     }
 
@@ -215,7 +237,7 @@ namespace WebSocket {
     export class StorableWsRouter_Update<T> extends WsEvent<T> {
 
         public StorableName: () => string;
-        public constructor(endpoint: EndPoint, getPrefix: () => string, StorableName: () => string, private idType: "number" | "string" = "number") {
+        public constructor(endpoint: EndPoint, getPrefix: () => string, StorableName: () => string, private idType: "number" | "string" = "number", private idPathPrefix = "") {
             super(endpoint, getPrefix);
             this.StorableName = StorableName;
         }
@@ -224,14 +246,14 @@ namespace WebSocket {
          * @inheritdoc
          */
         protected override path(): string {
-            return `${this.getPrefix()}/${this.StorableName()}/{id:${this.idType}}/Update`;
+            return `${this.getPrefix()}/${this.StorableName()}/${this.idPathPrefix}{id:${this.idType}}/Update`;
         }
     }
 
     export class StorableWsRouter_Delete<TKey extends number | string = number> extends WsEvent<TKey> {
 
         public StorableName: () => string;
-        public constructor(endpoint: EndPoint, getPrefix: () => string, StorableName: () => string, private idType: "number" | "string" = "number") {
+        public constructor(endpoint: EndPoint, getPrefix: () => string, StorableName: () => string, private idType: "number" | "string" = "number", private idPathPrefix = "") {
             super(endpoint, getPrefix);
             this.StorableName = StorableName;
         }
@@ -240,7 +262,7 @@ namespace WebSocket {
          * @inheritdoc
          */
         protected override path(): string {
-            return `${this.getPrefix()}/${this.StorableName()}/{id:${this.idType}}/Delete`;
+            return `${this.getPrefix()}/${this.StorableName()}/${this.idPathPrefix}{id:${this.idType}}/Delete`;
         }
     }
 

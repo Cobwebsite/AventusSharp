@@ -23,8 +23,8 @@ public sealed class StorableWebSocketRoutingTests
     public void RegisterRouter()
     {
         var result = WebSocketMiddleware.Register(
-            [typeof(DeviceWsEndPoint), typeof(GuidDeviceWsEndPoint)],
-            [typeof(DeviceWsRouter), typeof(GuidDeviceWsRouter)]);
+            [typeof(DeviceWsEndPoint), typeof(GuidDeviceWsEndPoint), typeof(StringWsEndPoint)],
+            [typeof(DeviceWsRouter), typeof(GuidDeviceWsRouter), typeof(StringWsRouter)]);
         Assert.That(result.Success, Is.True,
             IntegrationEnvironment.ErrorMessages(result.Errors));
     }
@@ -42,6 +42,55 @@ public sealed class StorableWebSocketRoutingTests
 
     [TearDown]
     public void ClearConnections() => Connections().Clear();
+
+    [Test]
+    public async Task String_storable_ws_crud_preserves_case_and_escaped_characters()
+    {
+        var endpoint = WebSocketMiddleware.GetAllRoutes().Keys.Single(value => value is StringWsEndPoint);
+        var context = new DefaultHttpContext { RequestServices = new ServiceCollection().BuildServiceProvider() };
+        context.Features.Set<ISessionFeature>(new TestSessionFeature(new TestSession()));
+        var socket = new CapturingWebSocket();
+        var connection = new WebSocketConnection(context, socket, endpoint);
+        endpoint.TrackConnection(connection);
+        string id = $"Create/NORD+%2F-{Guid.NewGuid():N}";
+        string path = "/ws-string/by-id/" + Uri.EscapeDataString(id);
+        try
+        {
+            var create = JObject.FromObject(new { request = new { Id = id, Name = id + "-create" } });
+            await endpoint.Route(connection, "/ws-string/Create", new WebSocketRouterBody(create.ToString()), "create");
+            Assert.That(ReadData(socket)["Result"]!["Id"]!.Value<string>(), Is.EqualTo(id));
+            socket.ClearMessages();
+            await endpoint.Route(connection, path, new WebSocketRouterBody(null), "get");
+            Assert.That(ReadData(socket)["Result"]!["Id"]!.Value<string>(), Is.EqualTo(id));
+            socket.ClearMessages();
+            var update = JObject.FromObject(new { request = new { Id = "wrong", Name = id + "-update" } });
+            await endpoint.Route(connection, path + "/Update", new WebSocketRouterBody(update.ToString()), "update");
+            Assert.That(ReadData(socket)["Result"]!["Id"]!.Value<string>(), Is.EqualTo(id));
+            socket.ClearMessages();
+            await endpoint.Route(connection, "/ws-string/getbyids",
+                new WebSocketRouterBody($$"""{"ids":["{{id}}"]}"""), "get-many");
+            Assert.That(ReadData(socket)["Result"]![0]!["Name"]!.Value<string>(), Is.EqualTo(id + "-update"));
+            socket.ClearMessages();
+            await endpoint.Route(connection, path + "/Delete", new WebSocketRouterBody(null), "delete");
+            Assert.That(ReadData(socket)["Result"]!.Value<string>(), Is.EqualTo(id));
+
+            socket.ClearMessages();
+            var batch = JObject.FromObject(new { list = new[] { new { Id = id, Name = id + "-bulk" } } });
+            await endpoint.Route(connection, "/ws-string/CreateMany", new WebSocketRouterBody(batch.ToString()), "create-many");
+            Assert.That(ReadData(socket)["Result"]![0]!["Id"]!.Value<string>(), Is.EqualTo(id));
+            socket.ClearMessages();
+            var changes = JObject.FromObject(new { list = new[] { new { Id = id, Name = id + "-bulk-update" } } });
+            await endpoint.Route(connection, "/ws-string/UpdateMany", new WebSocketRouterBody(changes.ToString()), "update-many");
+            Assert.That(ReadData(socket)["Result"]![0]!["Name"]!.Value<string>(), Is.EqualTo(id + "-bulk-update"));
+            socket.ClearMessages();
+            await endpoint.Route(connection, "/ws-string/DeleteMany", new WebSocketRouterBody($$"""{"ids":["{{id}}"]}"""), "delete-many");
+            Assert.That(ReadData(socket)["Result"]![0]!.Value<string>(), Is.EqualTo(id));
+        }
+        finally
+        {
+            endpoint.connections.Clear();
+        }
+    }
 
     [Test]
     public async Task Guid_storable_ws_router_preserves_uuid_keys_through_crud()
@@ -387,6 +436,20 @@ public sealed class StorableWebSocketRoutingTests
             (IGenericDM<GuidRouteDevice>)GenericDM.Get<GuidRouteDevice>();
 
         protected override string StorableName() => "ws-guid-device";
+    }
+
+    public sealed class StringWsEndPoint : WsEndPoint
+    {
+        public override string DefinePath() => "/string-ws";
+    }
+
+    [EndPoint<StringWsEndPoint>]
+    public sealed class StringWsRouter : StorableStringWsRouter<StringKeyRecord>
+    {
+        protected override IGenericDM<StringKeyRecord>? GetDM() =>
+            (IGenericDM<StringKeyRecord>)GenericDM.Get<StringKeyRecord>();
+
+        protected override string StorableName() => "ws-string";
     }
 
     private sealed class TestSessionFeature(ISession session)

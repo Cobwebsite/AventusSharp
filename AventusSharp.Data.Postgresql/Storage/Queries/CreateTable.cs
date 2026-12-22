@@ -22,6 +22,8 @@ internal class CreateTable
 
         foreach (TableMemberInfoSql member in table.Members)
         {
+            if (RelationalLinkKeys.AddForeignKey(member, storage, schema, foreignConstraint)) continue;
+
             if (member is ITableMemberInfoSqlWritable memberWritable)
             {
                 string typeTxt = member.IsAutoIncrement

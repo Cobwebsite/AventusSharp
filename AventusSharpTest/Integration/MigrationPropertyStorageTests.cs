@@ -13,6 +13,74 @@ namespace AventusSharpTest.Integration;
 [NonParallelizable]
 public sealed class MigrationPropertyStorageTests
 {
+    [ManualInit, SqlName("existing_translation_products")]
+    private sealed class ExistingTranslationProduct : Storable<ExistingTranslationProduct>
+    {
+    }
+
+    [ManualInit, SqlName("new_product_translations")]
+    private sealed class NewProductTranslation : StorableComposite<NewProductTranslation, int, string>
+    {
+    }
+
+    [TestCase("SQLite")]
+    [TestCase("MySQL")]
+    [TestCase("PostgreSQL")]
+    [TestCase("SQLServer")]
+    public async Task Migration_adds_translations_to_an_existing_populated_product_table(string kind)
+    {
+        var storage = GetStorage(kind);
+        string product = storage.QuoteIdentifier("existing_translation_products");
+        string translations = storage.QuoteIdentifier("new_product_translations");
+        string Q(string name) => storage.QuoteIdentifier(name);
+
+        async Task Execute(string sql)
+        {
+            var result = await storage.Execute(sql);
+            Assert.That(result.Success, Is.True, IntegrationEnvironment.ErrorMessages(result.Errors));
+        }
+
+        await Execute($"DROP TABLE IF EXISTS {translations}");
+        await Execute($"DROP TABLE IF EXISTS {product}");
+        try
+        {
+            await Execute($"CREATE TABLE {product} ({Q("Id")} int PRIMARY KEY, {Q("Name")} varchar(80) NOT NULL)");
+            await Execute($"INSERT INTO {product} ({Q("Id")}, {Q("Name")}) VALUES (1, 'Legacy product'), (2, 'Other product')");
+
+            var migration = new MigrationModel<NewProductTranslation> { ModelAction = MigrationModelAction.Create };
+            migration.AddRef<ExistingTranslationProduct, int>("ProductId", new() { Primary = true });
+            migration.AddProperty<string>("Locale", new() { Primary = true, Size = new Size(16) });
+            migration.AddProperty<string>("Name", new() { Size = new Size(80) });
+            var applied = await Apply(storage, migration);
+            Assert.That(applied.Success, Is.True, IntegrationEnvironment.ErrorMessages(applied.Errors));
+
+            await Execute($"""
+                INSERT INTO {translations} ({Q("ProductId")}, {Q("Locale")}, {Q("Name")})
+                SELECT {Q("Id")}, 'en', {Q("Name")} FROM {product}
+                """);
+            await Execute($"INSERT INTO {translations} ({Q("ProductId")}, {Q("Locale")}, {Q("Name")}) VALUES (1, 'fr', 'Produit')");
+
+            var duplicate = await storage.Execute(
+                $"INSERT INTO {translations} ({Q("ProductId")}, {Q("Locale")}, {Q("Name")}) VALUES (1, 'en', 'Duplicate')");
+            var orphan = await storage.Execute(
+                $"INSERT INTO {translations} ({Q("ProductId")}, {Q("Locale")}, {Q("Name")}) VALUES (99, 'en', 'Orphan')");
+            Assert.That(duplicate.Success, Is.False);
+            Assert.That(orphan.Success, Is.False);
+
+            var rows = await storage.Query($"SELECT {Q("Id")}, {Q("Name")} FROM {product} ORDER BY {Q("Id")}");
+            Assert.That(rows.Success, Is.True, IntegrationEnvironment.ErrorMessages(rows.Errors));
+            Assert.That(rows.Result!.Select(row => (row["Id"], row["Name"])),
+                Is.EqualTo(new[] { ("1", "Legacy product"), ("2", "Other product") }));
+            var localized = await storage.Query($"SELECT {Q("Name")} FROM {translations} WHERE {Q("ProductId")} = 1 ORDER BY {Q("Locale")}");
+            Assert.That(localized.Success, Is.True, IntegrationEnvironment.ErrorMessages(localized.Errors));
+            Assert.That(localized.Result!.Select(row => row["Name"]), Is.EqualTo(new[] { "Legacy product", "Produit" }));
+        }
+        finally
+        {
+            await Execute($"DROP TABLE IF EXISTS {translations}");
+            await Execute($"DROP TABLE IF EXISTS {product}");
+        }
+    }
     [ManualInit]
     [SqlName("migration_uuid_parent")]
     private sealed class MigrationUuidParent : StorableGuid<MigrationUuidParent>

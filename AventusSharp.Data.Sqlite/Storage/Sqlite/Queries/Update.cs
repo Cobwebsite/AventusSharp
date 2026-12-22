@@ -1,4 +1,5 @@
-﻿using AventusSharp.Data.Manager.DB;
+﻿using AventusSharp.Data.Storage.Relational;
+using AventusSharp.Data.Manager.DB;
 using AventusSharp.Data.Manager.DB.Builders;
 using AventusSharp.Data.Storage.Default;
 using AventusSharp.Data.Storage.Default.TableMember;
@@ -42,6 +43,16 @@ namespace AventusSharp.Data.Storage.Sqlite.Queries
                             result.ToCheckBefore.Add(member.Key);
                         }
                     }
+                    if (member.Key is ITableMemberInfoSqlLinkSingle single && RelationalLinkKeys.IsComposite(single))
+                    {
+                        foreach (var parameter in RelationalLinkKeys.ForeignKeyParameters(member.Key, member.Value.Alias + "_", membersList))
+                        {
+                            fields.Add(storage.QuoteIdentifier(parameter.MembersList.Last().SqlName) + " = @" + parameter.Name);
+                            paramsInfosGrab.Add(parameter);
+                        }
+                        continue;
+                    }
+
                     if (member.Key is ITableMemberInfoSqlWritable writable)
                     {
                         string alias = member.Value.Alias;
@@ -57,6 +68,10 @@ namespace AventusSharp.Data.Storage.Sqlite.Queries
                             MembersList = membersListTemp
                         });
                         fields.Add(storage.QuoteIdentifier(member.Key.SqlName) + " = @" + name);
+                    }
+                    else if (member.Key is ITableMemberInfoSqlLinkMultiple composite && RelationalLinkKeys.IsComposite(composite))
+                    {
+                        result.CompositeCollections.Add(member.Key);
                     }
                     else if (member.Key is ITableMemberInfoSqlLinkMultiple memberNM)
                     {
@@ -122,7 +137,7 @@ namespace AventusSharp.Data.Storage.Sqlite.Queries
                     {
                         continue;
                     }
-                    joins.Add("LEFT OUTER JOIN " + storage.QuoteIdentifier(databaseQueryBuilderInfo.TableInfo.SqlTableName) + " " + databaseQueryBuilderInfo.Alias + " ON " + baseInfo.Alias + "." + storage.QuoteIdentifier(tableMemberInfo.SqlName) + "=" + databaseQueryBuilderInfo.Alias + "." + storage.QuoteIdentifier(databaseQueryBuilderInfo.TableInfo.Primary?.SqlName ?? ""));
+                    joins.Add("LEFT OUTER JOIN " + storage.QuoteIdentifier(databaseQueryBuilderInfo.TableInfo.SqlTableName) + " " + databaseQueryBuilderInfo.Alias + " ON " + RelationalLinkKeys.Join(storage, tableMemberInfo, databaseQueryBuilderInfo.TableInfo, baseInfo.Alias, databaseQueryBuilderInfo.Alias));
                     membersList.Add(tableMemberInfo);
                     loadInfo(databaseQueryBuilderInfo, membersList);
                     membersList.Remove(tableMemberInfo);
@@ -157,7 +172,7 @@ namespace AventusSharp.Data.Storage.Sqlite.Queries
 
 
             result.Queries.AddRange(updateBefore);
-            result.Queries.Add(resultTemp);
+            if (fields.Count > 0) result.Queries.Add(resultTemp);
             result.Queries.AddRange(updateAfter);
             updateBuilder.UpdateParamsInfo = paramsInfosGrab.ToDictionary(p => p.Name, p => p);
 

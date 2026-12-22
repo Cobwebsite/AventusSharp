@@ -66,6 +66,26 @@ namespace AventusSharp.Data.Storage.Relational
                             throw new NotSupportedException(AventusTranslations.Get(AventusMessageKeys.Data.ManyToManyMetadataMissing));
 
                         string table = string.Join(".", contains.Link.TableIntermediateName.Split('.').Select(storage.QuoteIdentifier));
+                        if (RelationalLinkKeys.IsComposite(contains.Link))
+                        {
+                            var target = contains.Link.TableLinked!;
+                            var owners = member.TableInfo.KeyMembers.Select(key =>
+                                "LC." + storage.QuoteIdentifier(RelationalLinkKeys.IntermediateColumn(contains.Link, key, true))
+                                + " = " + contains.OwnerAlias + "." + storage.QuoteIdentifier(key.SqlName));
+                            var targets = target.KeyMembers.Select((key, index) =>
+                            {
+                                object? part = contains.LinkedId is System.Runtime.CompilerServices.ITuple tuple
+                                    ? tuple[index] : contains.LinkedId;
+                                string literal = part is int value ? value.ToString(CultureInfo.InvariantCulture)
+                                    : "'" + part?.ToString()?.Replace("'", "''") + "'";
+                                return "LC." + storage.QuoteIdentifier(RelationalLinkKeys.IntermediateColumn(contains.Link, key, false))
+                                    + " = " + literal;
+                            });
+                            subQuery += "EXISTS (SELECT 1 FROM " + table + " LC WHERE "
+                                + string.Join(" AND ", owners.Concat(targets)) + ")";
+                            lastGroup = queryGroup;
+                            continue;
+                        }
                         string key1 = storage.QuoteIdentifier(contains.Link.TableIntermediateKey1);
                         string key2 = storage.QuoteIdentifier(contains.Link.TableIntermediateKey2);
                         string ownerKey = storage.QuoteIdentifier(member.TableInfo.Primary.SqlName);
@@ -99,7 +119,15 @@ namespace AventusSharp.Data.Storage.Relational
                             if (fctGrp != null && fieldGrp != null)
                             {
                                 string action = fctGrp.Fct == WhereGroupFctEnum.Equal ? " IS NULL" : " IS NOT NULL";
-                                subQuery = fieldGrp.Alias + "." + storage.QuoteIdentifier(fieldGrp.SqlName) + action;
+                                if (fieldGrp.TableMemberInfo is ITableMemberInfoSqlLinkSingle link && RelationalLinkKeys.IsComposite(link))
+                                {
+                                    subQuery = string.Join(" AND ", link.TableLinked!.KeyMembers.Select(key =>
+                                        fieldGrp.Alias + "." + storage.QuoteIdentifier(RelationalLinkKeys.Column(fieldGrp.TableMemberInfo, key)) + action));
+                                }
+                                else
+                                {
+                                    subQuery = fieldGrp.Alias + "." + storage.QuoteIdentifier(fieldGrp.SqlName) + action;
+                                }
                                 break;
                             }
                         }

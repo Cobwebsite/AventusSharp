@@ -7,6 +7,7 @@ using System.Linq;
 using System.Reflection;
 using System.Threading.Tasks;
 using AventusSharp.Data.Manager;
+using AventusSharp.Data.Manager.DB;
 using AventusSharp.Tools;
 using CsvHelper;
 using CsvHelper.Configuration;
@@ -30,23 +31,23 @@ public record CSVImporterConfig<X> : CsvConfiguration
 }
 public class CSVImporter
 {
-    public static Task<VoidWithError> Import<X>(string path) where X : IStorable
+    public static Task<VoidWithError> Import<X>(string path) where X : IStorableEntity
     {
         return Import<X>(path, new CSVImporterConfig<X>(CultureInfo.InvariantCulture));
     }
-    public static Task<VoidWithError> Import<X>(string path, CSVImporterConfig<X> config) where X : IStorable
+    public static Task<VoidWithError> Import<X>(string path, CSVImporterConfig<X> config) where X : IStorableEntity
     {
         return _import<X>(path, config, false);
     }
-    public static Task<VoidWithError> BulkImport<X>(string path) where X : IStorable
+    public static Task<VoidWithError> BulkImport<X>(string path) where X : IStorableEntity
     {
         return BulkImport<X>(path, new CSVImporterConfig<X>(CultureInfo.InvariantCulture));
     }
-    public static Task<VoidWithError> BulkImport<X>(string path, CSVImporterConfig<X> config) where X : IStorable
+    public static Task<VoidWithError> BulkImport<X>(string path, CSVImporterConfig<X> config) where X : IStorableEntity
     {
         return _import<X>(path, config, true);
     }
-    private static async Task<VoidWithError> _import<X>(string path, CSVImporterConfig<X> config, bool bulk) where X : IStorable
+    private static async Task<VoidWithError> _import<X>(string path, CSVImporterConfig<X> config, bool bulk) where X : IStorableEntity
     {
         VoidWithError result = new();
         if (!File.Exists(path))
@@ -56,6 +57,10 @@ public class CSVImporter
         }
 
         IGenericDM dm = GenericDM.Get<X>();
+        var keyMembers = (dm as IDatabaseDM)?.Storage.GetTableInfo(typeof(X))?.KeyMembers;
+        string[] keyNames = keyMembers?.Select(member => member.Name).ToArray()
+            ?? (typeof(IStorable).IsAssignableFrom(typeof(X)) ? [nameof(IStorable.Id)] : []);
+        bool ignoreKeys = !config.WithId && keyNames.Length < 2;
         await result.RunAsync(() => dm.RunInsideTransaction(async () =>
         {
             VoidWithError result = new();
@@ -67,9 +72,9 @@ public class CSVImporter
                     if (config.mapper != null)
                     {
                         CSVMapper<X> csvMapper = new(config.CultureInfo);
-                        if (!config.WithId)
+                        if (ignoreKeys)
                         {
-                            csvMapper.Ignore(p => p.Id);
+                            foreach (string keyName in keyNames) csvMapper.Ignore(keyName);
                         }
                         config.mapper(csvMapper);
                         csv.Context.RegisterClassMap(csvMapper.mapper);
@@ -80,6 +85,12 @@ public class CSVImporter
                         CSVMapper<X> csvMapper = new(config.CultureInfo);
                         csv.Read();
                         csv.ReadHeader();
+                        if (keyNames.Length > 1 && keyNames.Any(key => csv.HeaderRecord?.Contains(key) != true))
+                        {
+                            result.Errors.Add(new DataError(DataErrorCode.MemberNotFound,
+                                $"The CSV must contain the composite key columns: {string.Join(", ", keyNames)}."));
+                            return result;
+                        }
                         List<string> names = new();
                         if (csv.HeaderRecord != null)
                         {
@@ -94,11 +105,11 @@ public class CSVImporter
                                 }
                             }
                         }
-                        if (!config.WithId)
+                        if (ignoreKeys)
                         {
-                            if (!names.Contains("Id"))
+                            foreach (string keyName in keyNames.Where(name => !names.Contains(name)))
                             {
-                                csvMapper.Ignore(p => p.Id);
+                                csvMapper.Ignore(keyName);
                             }
                         }
                         csv.Context.RegisterClassMap(csvMapper.mapper);

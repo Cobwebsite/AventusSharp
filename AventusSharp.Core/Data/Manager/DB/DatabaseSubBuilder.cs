@@ -178,7 +178,8 @@ public class DatabaseSubBuilder<X, Y> : DatabaseSubBuilder where X : IStorableEn
         }
 
         var query = ReverseLinkQuery.New();
-        query.Prepare(CreateKeyList(ReverseLinkKeyType, elements.Keys));
+        query.Prepare(CreateKeyList(ReverseLinkKeyType, elements.Keys.Select(key =>
+            key is System.Runtime.CompilerServices.ITuple tuple ? tuple[0]! : key).Distinct()));
 
         List<Y>? linkedElement = await result.ExtractAsync(query.RunWithError);
         if (linkedElement == null) return result;
@@ -335,6 +336,9 @@ public class DatabaseSubBuilder<X, Y> : DatabaseSubBuilder where X : IStorableEn
             if (reverseMember != null)
             {
                 ReverseLinkReverseMember = reverseMember;
+                var reverseSqlMember = (dmY as IDatabaseDM)?.Storage.GetTableInfo(typeof(Y))
+                    ?.Members.FirstOrDefault(member => member.Name == reverseMember.Name);
+                var keyMembers = (reverseSqlMember as ITableMemberInfoSqlLinkSingle)?.TableLinked?.KeyMembers;
                 ParameterExpression argParam = Expression.Parameter(typeof(Y), "t");
                 Expression nameProperty;
                 if (TypeTools.IsPrimitiveType(reverseMember.Type))
@@ -344,7 +348,7 @@ public class DatabaseSubBuilder<X, Y> : DatabaseSubBuilder where X : IStorableEn
                 else
                 {
                     Expression temp = Expression.PropertyOrField(argParam, reverseMember.Name);
-                    nameProperty = Expression.PropertyOrField(temp, Storable.Id);
+                    nameProperty = Expression.PropertyOrField(temp, keyMembers?.FirstOrDefault()?.Name ?? Storable.Id);
                 }
                 ReverseLinkKeyType = nameProperty.Type;
                 Expression body = CreateKeyListExpression(ReverseLinkKeyType);
@@ -358,12 +362,17 @@ public class DatabaseSubBuilder<X, Y> : DatabaseSubBuilder where X : IStorableEn
                     // do it only if its the last elements
                     ParameterExpression argParamReverse = Expression.Parameter(typeof(Y), "t");
                     Expression namePropertyReverse = Expression.PropertyOrField(argParamReverse, reverseMember.Name);
-                    if (!TypeTools.IsPrimitiveType(reverseMember.Type))
+                    if (keyMembers?.Count > 1)
                     {
-                        namePropertyReverse = Expression.PropertyOrField(namePropertyReverse, Storable.Id);
+                        foreach (var key in keyMembers)
+                            query.Field(Expression.Lambda(Expression.PropertyOrField(namePropertyReverse, key.Name), argParamReverse));
                     }
-                    LambdaExpression lambdaReverse = Expression.Lambda(namePropertyReverse, argParamReverse);
-                    query.Field(lambdaReverse);
+                    else
+                    {
+                        if (!TypeTools.IsPrimitiveType(reverseMember.Type))
+                            namePropertyReverse = Expression.PropertyOrField(namePropertyReverse, keyMembers?.FirstOrDefault()?.Name ?? Storable.Id);
+                        query.Field(Expression.Lambda(namePropertyReverse, argParamReverse));
+                    }
 
                     foreach (Expression<Func<Y, object?>> field in fields)
                     {
@@ -374,9 +383,15 @@ public class DatabaseSubBuilder<X, Y> : DatabaseSubBuilder where X : IStorableEn
                 {
                     ParameterExpression argParamReverse = Expression.Parameter(typeof(Y), "t");
                     Expression namePropertyReverse = Expression.PropertyOrField(argParamReverse, reverseMember.Name);
-                    namePropertyReverse = Expression.PropertyOrField(namePropertyReverse, Storable.Id);
-                    LambdaExpression lambdaReverse = Expression.Lambda(namePropertyReverse, argParamReverse);
-                    query.Field(lambdaReverse);
+                    if (keyMembers?.Count > 0)
+                    {
+                        foreach (var key in keyMembers)
+                            query.Field(Expression.Lambda(Expression.PropertyOrField(namePropertyReverse, key.Name), argParamReverse));
+                    }
+                    else
+                    {
+                        query.Field(Expression.Lambda(Expression.PropertyOrField(namePropertyReverse, Storable.Id), argParamReverse));
+                    }
                 }
                 if (names.Count > 1)
                 {
@@ -478,6 +493,7 @@ public class DatabaseSubBuilder<X, Y> : DatabaseSubBuilder where X : IStorableEn
     private QueryBuilderPrepared<Y>? ExternalStorageQuery;
     private DataMemberInfo? ExternalStorageMemberX;
     private Type ExternalStorageKeyType = typeof(int);
+    private string[] ExternalStorageKeyMembers = [Storable.Id];
     public async Task<VoidWithError> RunExternalStorage(List<X> items)
     {
         VoidWithError result = new VoidWithError();
@@ -510,7 +526,8 @@ public class DatabaseSubBuilder<X, Y> : DatabaseSubBuilder where X : IStorableEn
         if (keys.Count > 0)
         {
             QueryBuilderPreparedInstance<Y> query = ExternalStorageQuery.New();
-            query.Prepare(CreateKeyList(ExternalStorageKeyType, keys));
+            query.Prepare(CreateKeyList(ExternalStorageKeyType, keys.Select(key =>
+                key is System.Runtime.CompilerServices.ITuple tuple ? tuple[0]! : key).Distinct()));
 
             List<Y>? resultTemp = await result.ExtractAsync(query.RunWithError);
             if (resultTemp == null) return result;
@@ -558,7 +575,9 @@ public class DatabaseSubBuilder<X, Y> : DatabaseSubBuilder where X : IStorableEn
         }
 
         ParameterExpression argParam = Expression.Parameter(typeof(Y), "t");
-        Expression nameProperty = Expression.PropertyOrField(argParam, Storable.Id);
+        ExternalStorageKeyMembers = (dmY as IDatabaseDM)?.Storage.GetTableInfo(typeof(Y))?
+            .KeyMembers.Select(key => key.Name).ToArray() ?? [Storable.Id];
+        Expression nameProperty = Expression.PropertyOrField(argParam, ExternalStorageKeyMembers[0]);
         ExternalStorageKeyType = nameProperty.Type;
         Expression body = CreateKeyListExpression(ExternalStorageKeyType);
         Expression e1 = Expression.Call(body, "Contains", Type.EmptyTypes, nameProperty);
@@ -568,9 +587,8 @@ public class DatabaseSubBuilder<X, Y> : DatabaseSubBuilder where X : IStorableEn
         if (fields != null && names.Count == 1)
         {
             ParameterExpression argParam2 = Expression.Parameter(typeof(Y), "t");
-            Expression nameProperty2 = Expression.PropertyOrField(argParam2, Storable.Id);
-            LambdaExpression lambda2 = Expression.Lambda(nameProperty2, argParam2);
-            query.Field(lambda2);
+            foreach (string key in ExternalStorageKeyMembers)
+                query.Field(Expression.Lambda(Expression.PropertyOrField(argParam2, key), argParam2));
 
             foreach (Expression<Func<Y, object?>> field in fields)
             {
@@ -580,7 +598,8 @@ public class DatabaseSubBuilder<X, Y> : DatabaseSubBuilder where X : IStorableEn
         if (names.Count > 1)
         {
             ParameterExpression argParam2 = Expression.Parameter(typeof(Y), "t");
-            query.Field(Expression.Lambda(Expression.PropertyOrField(argParam2, Storable.Id), argParam2));
+            foreach (string key in ExternalStorageKeyMembers)
+                query.Field(Expression.Lambda(Expression.PropertyOrField(argParam2, key), argParam2));
             Expression nameProperty2 = Expression.PropertyOrField(argParam2, names[1]);
             for (int i = 2; i < names.Count; i++)
             {
@@ -615,7 +634,8 @@ public class DatabaseSubBuilder<X, Y> : DatabaseSubBuilder where X : IStorableEn
         if (names.Count > 1)
         {
             ParameterExpression argParam2 = Expression.Parameter(typeof(Y), "t");
-            ExternalStorageQuery.Field(Expression.Lambda(Expression.PropertyOrField(argParam2, Storable.Id), argParam2));
+            foreach (string key in ExternalStorageKeyMembers)
+                ExternalStorageQuery.Field(Expression.Lambda(Expression.PropertyOrField(argParam2, key), argParam2));
             Expression nameProperty2 = Expression.PropertyOrField(argParam2, names[1]);
             for (int i = 2; i < names.Count; i++)
             {

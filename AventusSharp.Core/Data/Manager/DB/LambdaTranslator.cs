@@ -1127,7 +1127,7 @@ namespace AventusSharp.Data.Manager.DB
                                 queryGroups.Add(newGroup);
                             }
                             WhereGroupField field = new(memberInfo.Value, memberInfo.Key);
-                            if (memberInfo.Key.MemberType == typeof(bool))
+                            if (memberInfo.Key.MemberType == typeof(bool) && fctMethodCall != WhereGroupFctEnum.ListContains)
                             {
                                 WhereGroupSingleBool newGroup = new(memberInfo.Value, memberInfo.Key);
                                 if (nextGroupNegate)
@@ -1323,34 +1323,33 @@ namespace AventusSharp.Data.Manager.DB
                 return node;
             }
 
-            List<Type> listAllowed = new List<Type>()
-            {
-                typeof(List<int>),
-                typeof(List<int?>),
-                typeof(List<long>),
-                typeof(List<long?>),
-                typeof(List<short>),
-                typeof(List<short?>),
-                typeof(List<decimal>),
-                typeof(List<decimal?>),
-                typeof(List<double>),
-                typeof(List<double?>),
-                typeof(List<float>),
-                typeof(List<float?>),
-                typeof(List<string>),
-                typeof(List<string?>),
-                typeof(List<Guid>),
-                typeof(List<Guid?>),
-                typeof(List<bool>),
-                typeof(List<bool?>),
-                typeof(List<Datetime>),
-                typeof(List<Datetime?>),
-                typeof(List<Date>),
-                typeof(List<Date?>),
-                typeof(List<DateTime>),
-                typeof(List<DateTime?>),
-            };
             string methodName = node.Method.Name;
+            Expression? array = null;
+            if (methodName == nameof(Enumerable.Contains)
+                && (node.Arguments.Count == 2
+                    || (node.Arguments.Count == 3 && node.Arguments[2] is ConstantExpression { Value: null })))
+            {
+                Expression source = node.Arguments[0];
+                if (node.Method.DeclaringType == typeof(MemoryExtensions))
+                {
+                    if (source is UnaryExpression { NodeType: ExpressionType.Convert } unaryConversion)
+                    {
+                        source = unaryConversion.Operand;
+                    }
+                    else if (source is MethodCallExpression { Method.Name: "op_Implicit", Arguments.Count: 1 } methodConversion)
+                    {
+                        source = methodConversion.Arguments[0];
+                    }
+                }
+                if ((node.Method.DeclaringType == typeof(Enumerable) || node.Method.DeclaringType == typeof(MemoryExtensions))
+                    && source.Type.IsSZArray
+                    && source.Type.GetElementType() == node.Arguments[1].Type
+                    && IsListContainsElementType(node.Arguments[1].Type))
+                {
+                    array = source;
+                }
+            }
+            Expression? collectionExpression = array ?? node.Object;
             Type onType = LambdaTranslator.ExtractType(node);
             WhereGroupFctEnum? fct = null;
             WhereGroupFctSqlEnum? fctSql = LambdaTranslator.GetFctSql(node);
@@ -1375,7 +1374,9 @@ namespace AventusSharp.Data.Manager.DB
                     fct = WhereGroupFctEnum.EndsWith;
                 }
             }
-            else if (onType != null && listAllowed.Contains(onType))
+            else if (array != null || (onType?.IsGenericType == true
+                && onType.GetGenericTypeDefinition() == typeof(List<>)
+                && IsListContainsElementType(onType.GetGenericArguments()[0])))
             {
                 if (methodName == "Contains")
                 {
@@ -1416,6 +1417,37 @@ namespace AventusSharp.Data.Manager.DB
                 throw new Exception("Method " + methodName + " isn't allowed");
             }
 
+            Array? capturedArray = null;
+            if (array != null
+                && (!databaseBuilder.ReplaceWhereByParameters || ScopeParameters != null)
+                && TryEvaluateValue(array, out object? arrayValue)
+                && arrayValue is Array valuesFromArray)
+            {
+                capturedArray = valuesFromArray;
+                if (capturedArray.Cast<object?>().Any(value => value == null))
+                {
+                    Expression item = node.Arguments[1];
+                    Expression isNull = Expression.Equal(item, Expression.Constant(null, item.Type));
+                    object?[] nonNullValues = capturedArray.Cast<object?>().Where(value => value != null).ToArray();
+                    if (nonNullValues.Length == 0)
+                    {
+                        Visit(isNull);
+                    }
+                    else
+                    {
+                        Array nonNullArray = Array.CreateInstance(item.Type, nonNullValues.Length);
+                        for (int i = 0; i < nonNullValues.Length; i++)
+                        {
+                            nonNullArray.SetValue(nonNullValues[i], i);
+                        }
+                        Expression contains = Expression.Call(typeof(Enumerable), nameof(Enumerable.Contains), [item.Type],
+                            Expression.Constant(nonNullArray), item);
+                        Visit(Expression.OrElse(contains, isNull));
+                    }
+                    return node;
+                }
+            }
+
             WhereGroup newGroup = new();
             AddToParentGroup(newGroup);
             currentGroup = newGroup;
@@ -1430,23 +1462,37 @@ namespace AventusSharp.Data.Manager.DB
             }
             queryGroups.Add(newGroup);
 
-            if (fct != null)
+            if (capturedArray is { Length: 0 })
+            {
+                AddToParentGroup(new WhereGroupConstantOther("1 = 0"));
+            }
+            else if (fct != null)
             {
                 fctMethodCall = (WhereGroupFctEnum)fct;
                 if (reverse)
                 {
-                    TableMemberInfoSql? listMember = node.Arguments
+                    IEnumerable<Expression> arguments = node.Arguments;
+                    if (array != null)
+                    {
+                        arguments = [node.Arguments[1]];
+                    }
+
+                    TableMemberInfoSql? listMember = arguments
                         .Select(GetDirectQueryMember)
                         .FirstOrDefault(member => member?.HasQueryTransform == true);
-                    foreach (Expression argument in node.Arguments)
+                    foreach (Expression argument in arguments)
                     {
                         Visit(argument);
                     }
                     AddToParentGroup(new WhereGroupFct(fctMethodCall));
-                    if (!databaseBuilder.ReplaceWhereByParameters
+                    if (capturedArray != null)
+                    {
+                        AddCapturedArrayParameter(capturedArray, listMember);
+                    }
+                    else if (!databaseBuilder.ReplaceWhereByParameters
                         && listMember != null
-                        && node.Object != null
-                        && TryEvaluateValue(node.Object, out object? listValue)
+                        && collectionExpression != null
+                        && TryEvaluateValue(collectionExpression, out object? listValue)
                         && listValue is IList values)
                     {
                         List<object?> transformedValues = values
@@ -1457,9 +1503,10 @@ namespace AventusSharp.Data.Manager.DB
                     }
                     else
                     {
-                        Visit(node.Object);
+                        Visit(collectionExpression);
                     }
                     if (databaseBuilder.ReplaceWhereByParameters
+                        && capturedArray == null
                         && listMember != null
                         && currentGroup is WhereGroup listParameterGroup
                         && listParameterGroup.Groups.LastOrDefault()
@@ -1495,6 +1542,59 @@ namespace AventusSharp.Data.Manager.DB
             queryGroups.RemoveAt(queryGroups.Count - 1);
             currentGroup = queryGroups.LastOrDefault();
             return node;
+        }
+
+        private static bool IsListContainsElementType(Type type)
+        {
+            type = Nullable.GetUnderlyingType(type) ?? type;
+            return type == typeof(int) || type == typeof(long) || type == typeof(short)
+                || type == typeof(decimal) || type == typeof(double) || type == typeof(float)
+                || type == typeof(string) || type == typeof(Guid) || type == typeof(bool)
+                || type == typeof(Date) || type == typeof(Datetime) || type == typeof(DateTime);
+        }
+
+        private void AddCapturedArrayParameter(Array values, TableMemberInfoSql? member)
+        {
+            string name;
+            if (ScopeParameters != null)
+            {
+                name = GetParameterName(nameof(values), values);
+            }
+            else
+            {
+                int index = databaseBuilder.WhereParamsInfo.Count;
+                do
+                {
+                    name = $"__array_{index++}_";
+                }
+                while (databaseBuilder.WhereParamsInfo.ContainsKey(name));
+            }
+
+            ParamsInfo parameter = new()
+            {
+                Name = name,
+                DbType = GetCollectionElementDbType(values.GetType().GetElementType()!)!.Value,
+                TypeLvl0 = values.GetType(),
+                FctMethodCall = fctMethodCall,
+            };
+            if (member != null)
+            {
+                parameter.SetQueryTransform(member);
+            }
+            if (ScopeParameters == null)
+            {
+                parameter.SetValue(values);
+            }
+
+            databaseBuilder.WhereParamsInfo.Add(name, parameter);
+            AddToParentGroup(new WhereGroupConstantParameter(name));
+        }
+
+        private static DbType? GetCollectionElementDbType(Type type)
+        {
+            if (type == typeof(Date)) return DbType.Date;
+            if (type == typeof(Datetime)) return DbType.DateTime;
+            return TableMemberInfoSql.GetDbType(type, null);
         }
 
         private ConstantExpression transformToConstant(Expression? expression)
@@ -1562,11 +1662,20 @@ namespace AventusSharp.Data.Manager.DB
             }
 
             Type? lastType = members.Last().Type;
-            if (lastType != null && lastType.GetInterfaces().Contains(typeof(IList)))
+            DbType? parameterType;
+            if (lastType?.IsSZArray == true)
             {
-                lastType = lastType.GetGenericArguments()[0];
+                parameterType = GetCollectionElementDbType(lastType.GetElementType()!);
             }
-            DbType dbType = TableMemberInfoSql.GetDbType(lastType, null) ?? throw new Exception("Can't find a type to use inside sql for type " + from.Name);
+            else if (lastType != null && lastType.GetInterfaces().Contains(typeof(IList)))
+            {
+                parameterType = TableMemberInfoSql.GetDbType(lastType.GetGenericArguments()[0], null);
+            }
+            else
+            {
+                parameterType = TableMemberInfoSql.GetDbType(lastType, null);
+            }
+            DbType dbType = parameterType ?? throw new Exception("Can't find a type to use inside sql for type " + from.Name);
             TableInfo? tableInfo = databaseBuilder.Storage.GetTableInfo(from);
 
             for (int i = 1; i < members.Count; i++)

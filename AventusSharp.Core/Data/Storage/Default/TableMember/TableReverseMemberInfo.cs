@@ -200,7 +200,7 @@ namespace AventusSharp.Data.Storage.Default.TableMember
 
                     IGenericDM dm = GenericDM.Get(ReverseLinkType);
                     Type t = reverseMember.TableInfo.Type.ContainsGenericParameters ? dm.GetMainType() : reverseMember.TableInfo.Type;
-                    object? query = dm.GetType().GetMethod("CreateQuery")?.MakeGenericMethod(t).Invoke(dm, null);
+                    object? query = dm.GetType().GetMethod("StartQuery")?.MakeGenericMethod(t).Invoke(dm, null);
                     if (query == null)
                     {
                         result.Errors.Add(new DataError(DataErrorCode.ErrorCreatingReverseQuery, AventusTranslations.Get(AventusMessageKeys.Data.QueryCreationFailed)));
@@ -286,7 +286,7 @@ namespace AventusSharp.Data.Storage.Default.TableMember
             var source = Expression.Parameter(typeof(TSource), "source");
             var linked = Expression.PropertyOrField(source, reverseMember!.Name);
             var body = new ReplaceLinkParameter(predicate.Result.Parameters[0], linked).Visit(predicate.Result.Body);
-            var loaded = await GenericDM.Get<TSource>().CreateQuery<TSource>()
+            var loaded = await GenericDM.Get<TSource>().StartQuery<TSource>()
                 .Where(Expression.Lambda<Func<TSource, bool>>(body, source)).RunWithError();
             result.Errors.AddRange(loaded.Errors.Select(error => error as DataError
                 ?? new DataError(DataErrorCode.UnknownError, error.Message)));

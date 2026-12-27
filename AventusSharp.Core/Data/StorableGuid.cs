@@ -35,7 +35,7 @@ namespace AventusSharp.Data
 
     [ForceInherit]
     [NoExport]
-    public abstract class StorableGuid<T> : IStorableGuid where T : IStorableGuid
+    public abstract class StorableGuid<T> : StorableOperations<T>, IStorableGuid where T : IStorableGuid
     {
         [Primary]
         public virtual Guid Id { get; set; } = Guid.CreateVersion7();
@@ -67,17 +67,6 @@ namespace AventusSharp.Data
             return (await GetByIdWithError(id)).Result;
         }
 
-        public static async Task<ResultWithError<List<T>>> GetAllWithError()
-        {
-            ResultWithError<List<T>> result = new();
-            IGenericDM? manager = result.Extract(() => GenericDM.GetWithError<T>());
-            if (manager != null)
-            {
-                result.Result = await result.ExtractAsync(() => manager.GetAllWithError<T>());
-            }
-            return result;
-        }
-
         public static async Task<ResultWithError<List<T>>> GetByIdsWithError(List<Guid> ids)
         {
             ResultWithError<List<T>> result = new();
@@ -89,61 +78,6 @@ namespace AventusSharp.Data
             else if (result.Success)
             {
                 result.Errors.Add(new DataError(DataErrorCode.DMNotExist, AventusTranslations.Get(AventusMessageKeys.Data.ManagerNotFound, typeof(T).Name)));
-            }
-            return result;
-        }
-
-        public static async Task<ResultWithError<T>> CreateWithError(T value)
-        {
-            ResultWithError<T> result = new();
-            IGenericDM? manager = result.Extract(() => GenericDM.GetWithError<T>());
-            if (manager != null)
-            {
-                result.Result = await result.ExtractAsync(() => manager.CreateWithError(value));
-            }
-            return result;
-        }
-
-        public static async Task<ResultWithError<T>> UpdateWithError(T value)
-        {
-            ResultWithError<T> result = new();
-            IGenericDM? manager = result.Extract(() => GenericDM.GetWithError<T>());
-            if (manager != null)
-            {
-                result.Result = await result.ExtractAsync(() => manager.UpdateWithError(value));
-            }
-            return result;
-        }
-
-        public static async Task<ResultWithError<T>> DeleteWithError(T value)
-        {
-            ResultWithError<T> result = new();
-            IGenericDM? manager = result.Extract(() => GenericDM.GetWithError<T>());
-            if (manager != null)
-            {
-                result.Result = await result.ExtractAsync(() => manager.DeleteWithError(value));
-            }
-            return result;
-        }
-
-        public static async Task<ResultWithError<List<T>>> CreateWithError(List<T> values)
-        {
-            ResultWithError<List<T>> result = new();
-            IGenericDM? manager = result.Extract(() => GenericDM.GetWithError<T>());
-            if (manager != null)
-            {
-                result.Result = await result.ExtractAsync(() => manager.CreateWithError(values));
-            }
-            return result;
-        }
-
-        public static async Task<ResultWithError<List<T>>> UpdateWithError(List<T> values)
-        {
-            ResultWithError<List<T>> result = new();
-            IGenericDM? manager = result.Extract(() => GenericDM.GetWithError<T>());
-            if (manager != null)
-            {
-                result.Result = await result.ExtractAsync(() => manager.UpdateWithError(values));
             }
             return result;
         }

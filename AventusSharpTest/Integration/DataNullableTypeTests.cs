@@ -1,6 +1,7 @@
 using AventusSharp.Data.Manager;
 using AventusSharpTest.Integration.Models;
 using NUnit.Framework;
+using System.Linq.Expressions;
 
 namespace AventusSharpTest.Integration;
 
@@ -170,15 +171,25 @@ public sealed class DataNullableTypeTests
             Is.EqualTo(new int?[] { 42 }));
     }
 
-    [Test]
-    public async Task Nullable_collection_contains_matches_null()
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task Nullable_collection_contains_matches_null(bool useArray)
     {
         await NullablePrimitiveRecord.Create(new NullablePrimitiveRecord());
         await NullablePrimitiveRecord.Create(new NullablePrimitiveRecord { Number = 42 });
-        var accepted = new List<int?> { null, 42 };
+        Expression<Func<NullablePrimitiveRecord, bool>> filter;
+        if (useArray)
+        {
+            int?[] accepted = [null, 42];
+            filter = item => accepted.Contains(item.Number);
+        }
+        else
+        {
+            var accepted = new List<int?> { null, 42 };
+            filter = item => accepted.Contains(item.Number);
+        }
 
-        var result = await Manager.WhereWithErrorNoCache<NullablePrimitiveRecord>(
-            item => accepted.Contains(item.Number));
+        var result = await Manager.WhereWithErrorNoCache(filter);
 
         Assert.That(result.Success, Is.True,
             IntegrationEnvironment.ErrorMessages(result.Errors));

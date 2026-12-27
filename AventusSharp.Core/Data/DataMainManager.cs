@@ -531,7 +531,8 @@ namespace AventusSharp.Data
 
                 // load parent
                 Type? parentType = dataType.BaseType;
-                if (parentType == null || parentType == typeof(Object) || IsCompositeStorableBase(parentType)) { }
+                if (parentType == null || parentType == typeof(Object) || IsCompositeStorableBase(parentType)
+                    || (parentType.IsGenericType && parentType.GetGenericTypeDefinition() == typeof(StorableOperations<>))) { }
                 else if (parentType.IsInterface)
                 {
                     AddDataDependency(dataType, parentType, "*parent");

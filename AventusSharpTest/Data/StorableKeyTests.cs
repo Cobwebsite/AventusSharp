@@ -35,6 +35,27 @@ public class StorableKeyTests
         public Guid Token { get; set; }
     }
 
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task Empty_batches_succeed_without_a_manager(bool useNull)
+    {
+        List<IntegerModel>? values = useNull ? null : [];
+
+        var created = await IntegerModel.CreateWithError(values);
+        var updated = await IntegerModel.UpdateWithError(values);
+        var deleted = await IntegerModel.DeleteWithError(values);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(created.Success, Is.True);
+            Assert.That(created.Result, Is.Empty);
+            Assert.That(updated.Success, Is.True);
+            Assert.That(updated.Result, Is.Empty);
+            Assert.That(deleted.Success, Is.True);
+            Assert.That(deleted.Result, Is.Empty);
+        });
+    }
+
     [Test]
     public void Integer_key_is_read_from_the_existing_id()
     {

@@ -16,14 +16,18 @@ namespace AventusSharp.Data;
 /// </summary>
 [ForceInherit]
 [NoExport]
-public abstract class StorableComposite<T, TFirst, TSecond> : IStorableEntity, IStorable<(TFirst, TSecond)>
+public abstract class StorableComposite<T, TFirst, TSecond> : StorableOperations<T>, IStorableEntity, IStorable<(TFirst, TSecond)>
     where T : StorableComposite<T, TFirst, TSecond>
     where TFirst : notnull
     where TSecond : notnull
 {
     (TFirst, TSecond) IStorable<(TFirst, TSecond)>.Key => ((TFirst, TSecond))TableInfo.ReadCompositeKey(this);
 
-    public static IQueryBuilder<T> StartQuery() => GenericDM.Get<T>().CreateQuery<T>();
+    public new static Task<ResultWithError<T>> CreateWithError(T item) =>
+        StorableOperations<T>.CreateWithError(item);
+
+    public new static Task<ResultWithError<T>> UpdateWithError(T item) =>
+        StorableOperations<T>.UpdateWithError(item);
 
     public static async Task<ResultWithError<T>> GetByKeyWithError((TFirst, TSecond) key)
     {
@@ -40,9 +44,6 @@ public abstract class StorableComposite<T, TFirst, TSecond> : IStorableEntity, I
         }
         return result;
     }
-
-    public static Task<ResultWithError<T>> CreateWithError(T item) => GenericDM.Get<T>().CreateWithError(item);
-    public static Task<ResultWithError<T>> UpdateWithError(T item) => GenericDM.Get<T>().UpdateWithError(item);
 
     public static async Task<ResultWithError<T>> DeleteWithError((TFirst, TSecond) key)
     {

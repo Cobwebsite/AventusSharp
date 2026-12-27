@@ -100,30 +100,24 @@ namespace AventusSharp.Data.Manager.DB.Builders
 
             var originalWheres = Wheres;
             bool originalPostProcessing = RequiresPostProcessing;
-            Dictionary<string, object>? scopeParameters = ReplaceWhereByParameters ? new() : null;
+            Dictionary<string, object> scopeParameters = new();
             try
             {
                 // A scope can return a different predicate for each context.
                 info = null;
                 MergeScopeAndWhere(scopeParameters);
-                if (scopeParameters != null)
+                foreach (var (name, value) in scopeParameters)
                 {
-                    foreach (var (name, value) in scopeParameters)
-                    {
-                        WhereParamsInfo[name].SetValue(value);
-                    }
+                    WhereParamsInfo[name].SetValue(value);
                 }
 
                 return await run();
             }
             finally
             {
-                if (scopeParameters != null)
+                foreach (string name in scopeParameters.Keys)
                 {
-                    foreach (string name in scopeParameters.Keys)
-                    {
-                        WhereParamsInfo.Remove(name);
-                    }
+                    WhereParamsInfo.Remove(name);
                 }
 
                 Wheres = originalWheres;

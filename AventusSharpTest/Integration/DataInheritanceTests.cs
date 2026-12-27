@@ -163,7 +163,7 @@ public sealed class DataInheritanceTests
         Assert.That((await TestRelay.CreateWithError(sibling)).Success, Is.True);
 
         var manager = GenericDM.Get<ITestActuator>();
-        var deleted = await manager.CreateDelete<TestAdvancedDimmer>()
+        var deleted = await manager.StartDelete<TestAdvancedDimmer>()
             .Where(item => item.Category == "target")
             .RunWithError();
         Assert.That(deleted.Success, Is.True, IntegrationEnvironment.ErrorMessages(deleted.Errors));
@@ -178,7 +178,7 @@ public sealed class DataInheritanceTests
         var parentRows = await IntegrationEnvironment.Storage.Query("SELECT \"Id\" FROM \"test_actuators\"");
         Assert.That(parentRows.Result!.Select(row => row["Id"]), Does.Contain(sibling.Id.ToString()));
 
-        var deletedFromParent = await manager.CreateDelete<ITestActuator>()
+        var deletedFromParent = await manager.StartDelete<ITestActuator>()
             .Where(item => item.Name == "keep")
             .RunWithError();
         Assert.That(deletedFromParent.Success, Is.True, IntegrationEnvironment.ErrorMessages(deletedFromParent.Errors));

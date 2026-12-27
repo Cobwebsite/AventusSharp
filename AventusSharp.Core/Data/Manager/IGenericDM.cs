@@ -29,11 +29,11 @@ namespace AventusSharp.Data.Manager
         #region Get
         Task<List<X>> GetAll<X>() where X : notnull;
         Task<ResultWithError<List<X>>> GetAllWithError<X>() where X : notnull;
-        IQueryBuilder<X> CreateQuery<X>() where X : notnull;
-        ICreateBuilder<X> CreateCreate<X>() where X : notnull;
-        IUpdateBuilder<X> CreateUpdate<X>() where X : notnull;
-        IDeleteBuilder<X> CreateDelete<X>() where X : notnull;
-        IExistBuilder<X> CreateExist<X>() where X : notnull;
+        IQueryBuilder<X> StartQuery<X>() where X : notnull;
+        ICreateBuilder<X> StartCreate<X>() where X : notnull;
+        IUpdateBuilder<X> StartUpdate<X>() where X : notnull;
+        IDeleteBuilder<X> StartDelete<X>() where X : notnull;
+        IExistBuilder<X> StartExist<X>() where X : notnull;
 
         Task<object?> GetById(int id);
         Task<X?> GetById<X>(int id) where X : notnull;
@@ -100,8 +100,8 @@ namespace AventusSharp.Data.Manager
         #region Get
         new Task<List<X>> GetAll<X>() where X : U;
         new Task<ResultWithError<List<X>>> GetAllWithError<X>() where X : U;
-        new IQueryBuilder<X>? CreateQuery<X>() where X : U;
-        new IUpdateBuilder<X>? CreateUpdate<X>() where X : U;
+        new IQueryBuilder<X>? StartQuery<X>() where X : U;
+        new IUpdateBuilder<X>? StartUpdate<X>() where X : U;
 
         new Task<X?> GetById<X>(int id) where X : U;
         new Task<ResultWithError<X>> GetByIdWithError<X>(int id) where X : U;

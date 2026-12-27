@@ -69,7 +69,7 @@ public abstract partial class StorableKeyContractTests<T, TKey>
 
         first.Name = "Updated first";
         Require(await manager.UpdateWithError(first));
-        var updated = Require(await manager.CreateQuery<T>().RunWithError())
+        var updated = Require(await manager.StartQuery<T>().RunWithError())
             .Where(item => item.Key.Equals(first.Key) || item.Key.Equals(second.Key) || item.Key.Equals(third.Key));
         Assert.That(updated.Select(item => item.Name), Is.EquivalentTo(new[] { "Updated first", "Second", "Third" }));
 
@@ -100,7 +100,7 @@ public abstract partial class StorableKeyContractTests<T, TKey>
 
         Assert.That(duplicate.Success, Is.False);
         Assert.That(IntegrationEnvironment.ErrorMessages(duplicate.Errors), Does.Contain(IKeyContractRecord.DuplicateCode));
-        var reloaded = Require(await manager.CreateQuery<T>().Where(item => item.Code == originalCode).RunWithError());
+        var reloaded = Require(await manager.StartQuery<T>().Where(item => item.Code == originalCode).RunWithError());
         Assert.That(reloaded.Single().Key, Is.EqualTo(second.Key));
     }
 

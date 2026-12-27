@@ -368,10 +368,10 @@ namespace AventusSharp.Data.Manager
         #endregion
 
         #region generic query
-        public abstract IQueryBuilder<X> CreateQuery<X>() where X : U;
+        public abstract IQueryBuilder<X> StartQuery<X>() where X : U;
 
         private MethodInfo? ICreateQuery = null;
-        IQueryBuilder<X> IGenericDM.CreateQuery<X>()
+        IQueryBuilder<X> IGenericDM.StartQuery<X>()
         {
             IQueryBuilder<X>? result = InvokeMethod<IQueryBuilder<X>, X>(ref ICreateQuery, Array.Empty<object>());
             if (result == null)
@@ -385,9 +385,9 @@ namespace AventusSharp.Data.Manager
         #endregion
 
         #region generic exist
-        public abstract IExistBuilder<X> CreateExist<X>() where X : U;
+        public abstract IExistBuilder<X> StartExist<X>() where X : U;
         private MethodInfo? ICreateExist = null;
-        IExistBuilder<X> IGenericDM.CreateExist<X>()
+        IExistBuilder<X> IGenericDM.StartExist<X>()
         {
             IExistBuilder<X>? result = InvokeMethod<IExistBuilder<X>, X>(ref ICreateExist, Array.Empty<object>());
             if (result == null)
@@ -399,9 +399,9 @@ namespace AventusSharp.Data.Manager
         #endregion
 
         #region generic create
-        public abstract ICreateBuilder<X> CreateCreate<X>() where X : U;
+        public abstract ICreateBuilder<X> StartCreate<X>() where X : U;
         private MethodInfo? ICreateCreate = null;
-        ICreateBuilder<X> IGenericDM.CreateCreate<X>()
+        ICreateBuilder<X> IGenericDM.StartCreate<X>()
         {
             ICreateBuilder<X>? result = InvokeMethod<ICreateBuilder<X>, X>(ref ICreateCreate, Array.Empty<object>());
             if (result == null)
@@ -413,9 +413,9 @@ namespace AventusSharp.Data.Manager
         #endregion
 
         #region generic update
-        public abstract IUpdateBuilder<X> CreateUpdate<X>() where X : U;
+        public abstract IUpdateBuilder<X> StartUpdate<X>() where X : U;
         private MethodInfo? ICreateUpdate = null;
-        IUpdateBuilder<X> IGenericDM.CreateUpdate<X>()
+        IUpdateBuilder<X> IGenericDM.StartUpdate<X>()
         {
             IUpdateBuilder<X>? result = InvokeMethod<IUpdateBuilder<X>, X>(ref ICreateUpdate, Array.Empty<object>());
             if (result == null)
@@ -427,10 +427,10 @@ namespace AventusSharp.Data.Manager
         #endregion
 
         #region generic delete
-        public abstract IDeleteBuilder<X> CreateDelete<X>() where X : U;
+        public abstract IDeleteBuilder<X> StartDelete<X>() where X : U;
         private MethodInfo? ICreateDelete = null;
 
-        IDeleteBuilder<X> IGenericDM.CreateDelete<X>()
+        IDeleteBuilder<X> IGenericDM.StartDelete<X>()
         {
             IDeleteBuilder<X>? result = InvokeMethod<IDeleteBuilder<X>, X>(ref ICreateDelete, Array.Empty<object>());
             if (result == null)
@@ -1229,7 +1229,7 @@ namespace AventusSharp.Data.Manager
         protected virtual Task<ResultWithError<bool>> ExistLogic<X>(
             Expression<Func<X, bool>> func) where X : U
         {
-            return CreateExist<X>().Where(func).RunWithError();
+            return StartExist<X>().Where(func).RunWithError();
         }
 
         public Task<ResultWithError<bool>> ExistWithError(Expression<Func<U, bool>> func)

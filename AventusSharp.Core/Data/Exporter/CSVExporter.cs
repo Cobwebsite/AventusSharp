@@ -45,7 +45,7 @@ public class CSVExporter
 
         while (true)
         {
-            IQueryBuilder<X> query = dm.CreateQuery<X>();
+            IQueryBuilder<X> query = dm.StartQuery<X>();
             query.Limit(config.BufferSize);
             query.Offset(i * config.BufferSize);
             ResultWithError<List<X>> queryResult = await query.RunWithError();

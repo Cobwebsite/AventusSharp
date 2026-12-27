@@ -100,7 +100,7 @@ public sealed class StorableStringTests
         record = loaded.Single(item => item.Id == id);
         record.Name = "Updated";
         Require(await manager.UpdateWithError(record));
-        Assert.That(Require(await manager.CreateQuery<T>().Where(item => item.Id == id).RunWithError())
+        Assert.That(Require(await manager.StartQuery<T>().Where(item => item.Id == id).RunWithError())
             .Single().Name, Is.EqualTo("Updated"));
 
         Require(await manager.DeleteWithError(record));

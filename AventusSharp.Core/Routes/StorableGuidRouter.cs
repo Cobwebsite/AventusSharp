@@ -386,7 +386,7 @@ namespace AventusSharp.Routes
             var manager = result.Extract(() => AventusSharp.Data.Manager.GenericDM.GetWithError<T>());
             if (manager != null)
             {
-                var query = manager.CreateQuery<T>().Where(search, fields).Take(limit, limit * page);
+                var query = manager.StartQuery<T>().Where(search, fields).Take(limit, limit * page);
                 result.Result = await result.ExtractAsync(query.RunWithError);
             }
             return result;

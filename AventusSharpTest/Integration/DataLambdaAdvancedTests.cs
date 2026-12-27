@@ -245,6 +245,24 @@ public sealed class DataLambdaAdvancedTests
             Is.EqualTo(new[] { "O'Reilly" }));
     }
 
+    [Test]
+    public async Task Captured_arrays_use_the_same_membership_filter_for_supported_element_types()
+    {
+        await Seed();
+        int[] levels = [10, 20];
+        string[] rooms = ["Kitchen", "Cellar"];
+        bool[] online = [true];
+        Date[] dates = [new Date(new DateTime(2026, 7, 25))];
+
+        var result = await Device.StartQuery()
+            .Where(device => levels.Contains(device.Brightness) && rooms.Contains(device.Room)
+                && online.Contains(device.IsOnline) && dates.Contains(device.InstalledOn))
+            .RunWithError();
+
+        Assert.That(result.Success, Is.True, IntegrationEnvironment.ErrorMessages(result.Errors));
+        Assert.That(result.Result!.Select(device => device.Name), Is.EqualTo(new[] { "Middle" }));
+    }
+
     private static async Task Seed()
     {
         await Device.BulkCreate(new List<Device>

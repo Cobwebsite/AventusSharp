@@ -65,7 +65,7 @@ public sealed class CompositeProviderTests
             Translations = [french, english, otherFrench]
         }));
 
-        var query = GenericDM.Get<TSelection>().CreateQuery<TSelection>();
+        var query = GenericDM.Get<TSelection>().StartQuery<TSelection>();
         var loaded = Require(await query.Where(item => item.Id == selection.Id).RunWithError()).Single();
         Assert.That(((IStorable<(int, string)>)loaded.Featured!).Key, Is.EqualTo((product.Id, "fr")));
         Assert.That(loaded.Translations.Select(item => ((IStorable<(int, string)>)item).Key),

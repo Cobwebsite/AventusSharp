@@ -52,7 +52,7 @@ namespace AventusSharp.Data.Storage.Default
             return default;
         }
 
-        public static IDBStorage? GetFrom<T>() where T : IStorable
+        public static IDBStorage? GetFrom<T>() where T : IStorableEntity
         {
             IGenericDM dm = GenericDM.Get<T>();
             if (dm is IDatabaseDM database)

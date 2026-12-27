@@ -45,7 +45,7 @@ namespace AventusSharp.Data.Attributes
             var parameter = Expression.Parameter(typeof(T), "item");
             var field = Expression.PropertyOrField(parameter, context.FieldName);
             var comparison = Expression.Equal(field, Expression.Convert(Expression.Constant(value), field.Type));
-            var query = context.TableInfo.DM!.CreateQuery<T>()
+            var query = context.TableInfo.DM!.StartQuery<T>()
                 .Where(Expression.Lambda<Func<T, bool>>(comparison, parameter));
 
             if (context.Action == StorableAction.Update)

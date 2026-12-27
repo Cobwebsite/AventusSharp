@@ -36,7 +36,7 @@ public abstract class StorableTimestampString<T> : StorableString<T>, IStorableT
 
 [ForceInherit]
 [NoExport]
-public abstract class StorableString<T> : IStorableString where T : IStorableString
+public abstract class StorableString<T> : StorableOperations<T>, IStorableString where T : IStorableString
 {
     /// <summary>A key supplied by the caller before creation.</summary>
     [Primary, NotNullable, Size(1, 255)]
@@ -49,8 +49,6 @@ public abstract class StorableString<T> : IStorableString where T : IStorableStr
         return item;
     }
 
-    public static IQueryBuilder<T> StartQuery() => GenericDM.Get<T>().CreateQuery<T>();
-
     public static Task<ResultWithError<T>> GetByIdWithError(string id) =>
         WithDatabase<T>(database => database.GetByKeyWithError<T, string>(id));
 
@@ -58,32 +56,6 @@ public abstract class StorableString<T> : IStorableString where T : IStorableStr
 
     public static Task<ResultWithError<List<T>>> GetByIdsWithError(List<string> ids) =>
         WithDatabase<List<T>>(database => database.GetByKeysWithError<T, string>(ids));
-
-    public static Task<ResultWithError<List<T>>> GetAllWithError() =>
-        WithManager<List<T>>(manager => manager.GetAllWithError<T>());
-
-    public static Task<ResultWithError<T>> CreateWithError(T value) =>
-        WithManager<T>(manager => manager.CreateWithError(value));
-
-    public static Task<ResultWithError<List<T>>> CreateWithError(List<T> values) =>
-        WithManager<List<T>>(manager => manager.CreateWithError(values));
-
-    public static async Task<VoidWithError> BulkCreateWithError(List<T> values, BulkCreateOptions? options = null)
-    {
-        VoidWithError result = new();
-        var manager = result.Extract(() => GenericDM.GetWithError<T>());
-        if (manager != null) await result.RunAsync(() => manager.BulkCreateWithError(values, options));
-        return result;
-    }
-
-    public static Task<ResultWithError<T>> UpdateWithError(T value) =>
-        WithManager<T>(manager => manager.UpdateWithError(value));
-
-    public static Task<ResultWithError<List<T>>> UpdateWithError(List<T> values) =>
-        WithManager<List<T>>(manager => manager.UpdateWithError(values));
-
-    public static Task<ResultWithError<T>> DeleteWithError(T value) =>
-        WithManager<T>(manager => manager.DeleteWithError(value));
 
     public static async Task<ResultWithError<T>> DeleteWithError(string id)
     {
@@ -109,15 +81,6 @@ public abstract class StorableString<T> : IStorableString where T : IStorableStr
     List<DataError> IStorableEntity.ValidateForStorage(StorableAction action) => IsValid(action);
 
     protected virtual List<DataError> ValidationRules(StorableAction action) => new();
-
-    private static async Task<ResultWithError<TResult>> WithManager<TResult>(
-        Func<IGenericDM, Task<ResultWithError<TResult>>> action)
-    {
-        ResultWithError<TResult> result = new();
-        var manager = result.Extract(() => GenericDM.GetWithError<T>());
-        if (manager != null) result.Result = await result.ExtractAsync(() => action(manager));
-        return result;
-    }
 
     private static Task<ResultWithError<TResult>> WithDatabase<TResult>(
         Func<IDatabaseDM, Task<ResultWithError<TResult>>> action) =>

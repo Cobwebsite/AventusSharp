@@ -892,7 +892,7 @@ public sealed class DockerDatabaseIntegrationTests
         where T : class, IStorable, IContainerDevice, new()
     {
         var manager = GenericDM.Get<T>();
-        var cleanup = await manager.CreateDelete<T>()
+        var cleanup = await manager.StartDelete<T>()
             .Where(item => item.Id > 0)
             .RunWithError();
         Assert.That(cleanup.Success, Is.True,
@@ -913,7 +913,7 @@ public sealed class DockerDatabaseIntegrationTests
             last.Errors.Add(new GenericError(9921, "force nested rollback"));
             return last;
         });
-        var loaded = await manager.CreateQuery<T>()
+        var loaded = await manager.StartQuery<T>()
             .Where(item => item.Room == "Nested")
             .RunWithError();
 
@@ -971,7 +971,7 @@ public sealed class DockerDatabaseIntegrationTests
             }));
 
         var results = await Task.WhenAll(rollbackTask, commitTask);
-        var persisted = await manager.CreateQuery<T>()
+        var persisted = await manager.StartQuery<T>()
             .Where(item => item.Id == rollbackItem.Id || item.Id == commitItem.Id)
             .RunWithError();
         var rolledBackCached = await manager.GetByIdWithError<T>(rollbackItem.Id);
@@ -1053,7 +1053,7 @@ public sealed class DockerDatabaseIntegrationTests
             }));
 
         var results = await Task.WhenAll(rollbackTask, commitTask);
-        var persisted = await manager.CreateQuery<T>()
+        var persisted = await manager.StartQuery<T>()
             .Where(item => item.Id == rollbackItem.Id || item.Id == commitItem.Id)
             .RunWithError();
         var persistedRollback = persisted.Result!
@@ -1102,7 +1102,7 @@ public sealed class DockerDatabaseIntegrationTests
             creation.Errors.AddRange(invalid.Errors);
             return creation;
         });
-        var persistedAfterFailure = await manager.CreateQuery<T>()
+        var persistedAfterFailure = await manager.StartQuery<T>()
             .Where(item => item.Name == rolledBackItem.Name)
             .RunWithError();
         var cachedAfterFailure = await manager
@@ -1249,10 +1249,10 @@ public sealed class DockerDatabaseIntegrationTests
     {
         var parentManager = GenericDM.Get<TParent>();
         var childManager = GenericDM.Get<TChild>();
-        var deleteChildren = await childManager.CreateDelete<TChild>()
+        var deleteChildren = await childManager.StartDelete<TChild>()
             .Where(item => item.Id > 0)
             .RunWithError();
-        var deleteParents = await parentManager.CreateDelete<TParent>()
+        var deleteParents = await parentManager.StartDelete<TParent>()
             .Where(item => item.Id > 0)
             .RunWithError();
         Assert.That(deleteChildren.Success, Is.True,
@@ -1276,7 +1276,7 @@ public sealed class DockerDatabaseIntegrationTests
         Assert.That(childCreation.Success, Is.True,
             string.Join(Environment.NewLine, childCreation.Errors.Select(error => error.Message)));
 
-        var initiallyLoaded = await childManager.CreateQuery<TChild>()
+        var initiallyLoaded = await childManager.StartQuery<TChild>()
             .Where(item => item.Id == child.Id)
             .SingleWithError();
         Assert.That(initiallyLoaded.Success, Is.True,
@@ -1285,7 +1285,7 @@ public sealed class DockerDatabaseIntegrationTests
 
         setParent(child, secondParent);
         var update = await childManager.UpdateWithError(child);
-        var afterUpdate = await childManager.CreateQuery<TChild>()
+        var afterUpdate = await childManager.StartQuery<TChild>()
             .Where(item => item.Id == child.Id)
             .SingleWithError();
         Assert.That(update.Success, Is.True,
@@ -1297,7 +1297,7 @@ public sealed class DockerDatabaseIntegrationTests
         var invalidParent = new TParent { Id = 999_999 };
         setParent(child, invalidParent);
         var invalidUpdate = await childManager.UpdateWithError(child);
-        var afterInvalidUpdate = await childManager.CreateQuery<TChild>()
+        var afterInvalidUpdate = await childManager.StartQuery<TChild>()
             .Where(item => item.Id == child.Id)
             .SingleWithError();
         Assert.That(invalidUpdate.Success, Is.False);
@@ -1309,7 +1309,7 @@ public sealed class DockerDatabaseIntegrationTests
             "A failed direct relation update must restore the canonical relation.");
 
         var parentDeletion = await parentManager.DeleteWithError(secondParent);
-        var childAfterCascade = await childManager.CreateQuery<TChild>()
+        var childAfterCascade = await childManager.StartQuery<TChild>()
             .Where(item => item.Id == child.Id)
             .SingleWithError();
         Assert.That(parentDeletion.Success, Is.True,
@@ -1330,13 +1330,13 @@ public sealed class DockerDatabaseIntegrationTests
         var parentManager = GenericDM.Get<TParent>();
         var childManager = GenericDM.Get<TChild>();
         var groupManager = GenericDM.Get<TGroup>();
-        var deleteGroups = await groupManager.CreateDelete<TGroup>()
+        var deleteGroups = await groupManager.StartDelete<TGroup>()
             .Where(item => item.Id > 0)
             .RunWithError();
-        var deleteChildren = await childManager.CreateDelete<TChild>()
+        var deleteChildren = await childManager.StartDelete<TChild>()
             .Where(item => item.Id > 0)
             .RunWithError();
-        var deleteParents = await parentManager.CreateDelete<TParent>()
+        var deleteParents = await parentManager.StartDelete<TParent>()
             .Where(item => item.Id > 0)
             .RunWithError();
         Assert.That(deleteGroups.Success, Is.True,
@@ -1364,7 +1364,7 @@ public sealed class DockerDatabaseIntegrationTests
         typeof(TGroup).GetProperty("Name")!.SetValue(group, "N-N group");
         setChildren(group, [firstChild, firstChild, secondChild]);
         var groupCreation = await groupManager.CreateWithError(group);
-        var initiallyLoaded = await groupManager.CreateQuery<TGroup>()
+        var initiallyLoaded = await groupManager.StartQuery<TGroup>()
             .Where(item => item.Id == group.Id)
             .SingleWithError();
         Assert.That(groupCreation.Success, Is.True,
@@ -1377,7 +1377,7 @@ public sealed class DockerDatabaseIntegrationTests
 
         setChildren(group, [secondChild]);
         var replacement = await groupManager.UpdateWithError(group);
-        var afterReplacement = await groupManager.CreateQuery<TGroup>()
+        var afterReplacement = await groupManager.StartQuery<TGroup>()
             .Where(item => item.Id == group.Id)
             .SingleWithError();
         Assert.That(replacement.Success, Is.True,
@@ -1387,7 +1387,7 @@ public sealed class DockerDatabaseIntegrationTests
 
         setChildren(group, []);
         var clearing = await groupManager.UpdateWithError(group);
-        var afterClearing = await groupManager.CreateQuery<TGroup>()
+        var afterClearing = await groupManager.StartQuery<TGroup>()
             .Where(item => item.Id == group.Id)
             .SingleWithError();
         Assert.That(clearing.Success, Is.True,
@@ -1399,7 +1399,7 @@ public sealed class DockerDatabaseIntegrationTests
         var invalidChild = new TChild { Id = 999_999 };
         setChildren(group, [invalidChild]);
         var invalidUpdate = await groupManager.UpdateWithError(group);
-        var afterInvalidUpdate = await groupManager.CreateQuery<TGroup>()
+        var afterInvalidUpdate = await groupManager.StartQuery<TGroup>()
             .Where(item => item.Id == group.Id)
             .SingleWithError();
         Assert.That(relink.Success, Is.True,
@@ -1415,7 +1415,7 @@ public sealed class DockerDatabaseIntegrationTests
             "A failed N-N update must restore the caller's canonical collection.");
 
         var deletion = await groupManager.DeleteWithError(group);
-        var firstChildAfterDeletion = await childManager.CreateQuery<TChild>()
+        var firstChildAfterDeletion = await childManager.StartQuery<TChild>()
             .Where(item => item.Id == firstChild.Id)
             .SingleWithError();
         Assert.That(deletion.Success, Is.True,

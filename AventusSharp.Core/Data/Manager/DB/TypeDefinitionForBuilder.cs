@@ -304,6 +304,28 @@ namespace AventusSharp.Data.Manager.DB
                         valueToSet = keys.Cast<object?>().Select(key => key is Guid uuidKey ? uuidKey.ToString("D") : key).ToList();
                     }
                 }
+                else if (DbType == DbType.Date && valueToSet is IList dates)
+                {
+                    valueToSet = dates.Cast<object?>().Select(item =>
+                    {
+                        if (item is Date date)
+                        {
+                            return DateOnly.FromDateTime(date.DateTime);
+                        }
+                        return item;
+                    }).ToList();
+                }
+                else if (DbType == DbType.DateTime && valueToSet is IList dateTimes)
+                {
+                    valueToSet = dateTimes.Cast<object?>().Select(item =>
+                    {
+                        if (item is Datetime dateTime)
+                        {
+                            return dateTime.DateTime;
+                        }
+                        return item;
+                    }).ToList();
+                }
 
                 Value = valueToSet;
             }

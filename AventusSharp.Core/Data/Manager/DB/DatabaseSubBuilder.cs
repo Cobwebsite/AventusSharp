@@ -356,7 +356,7 @@ public class DatabaseSubBuilder<X, Y> : DatabaseSubBuilder where X : IStorableEn
                 Expression e1 = Expression.Call(body, "Contains", Type.EmptyTypes, nameProperty);
                 Expression<Func<Y, bool>> lambda = (Expression<Func<Y, bool>>)Expression.Lambda(e1, argParam);
 
-                IQueryBuilder<Y> query = dmY.CreateQuery<Y>();
+                IQueryBuilder<Y> query = dmY.StartQuery<Y>();
                 if (fields != null && names.Count == 1)
                 {
                     // do it only if its the last elements
@@ -583,7 +583,7 @@ public class DatabaseSubBuilder<X, Y> : DatabaseSubBuilder where X : IStorableEn
         Expression e1 = Expression.Call(body, "Contains", Type.EmptyTypes, nameProperty);
         Expression<Func<Y, bool>> lambda = (Expression<Func<Y, bool>>)Expression.Lambda(e1, argParam);
 
-        IQueryBuilder<Y> query = dmY.CreateQuery<Y>();
+        IQueryBuilder<Y> query = dmY.StartQuery<Y>();
         if (fields != null && names.Count == 1)
         {
             ParameterExpression argParam2 = Expression.Parameter(typeof(Y), "t");

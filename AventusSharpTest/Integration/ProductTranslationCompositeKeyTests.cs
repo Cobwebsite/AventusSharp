@@ -60,6 +60,27 @@ public sealed class CompositeProductSelection : StorableComposite<CompositeProdu
 public sealed class ProductTranslationCompositeKeyTests
 {
     [Test]
+    public async Task StartDelete_filters_composite_records_by_product()
+    {
+        var product = Require(await Product.CreateWithError(new Product()));
+        var other = Require(await Product.CreateWithError(new Product()));
+        Require(await ProductTranslation.CreateWithError(new List<ProductTranslation>
+        {
+            new() { ProductId = product.Id, Locale = "fr", Name = "Produit" },
+            new() { ProductId = product.Id, Locale = "en", Name = "Product" },
+            new() { ProductId = other.Id, Locale = "fr", Name = "Autre" }
+        }));
+
+        var deleted = Require(await ProductTranslation.StartDelete()
+            .Where(item => item.ProductId == product.Id)
+            .RunWithError());
+
+        Assert.That(deleted.Select(item => item.Locale), Is.EquivalentTo(new[] { "fr", "en" }));
+        Assert.That(await ProductTranslation.Exist(item => item.ProductId == product.Id), Is.False);
+        Assert.That((await ProductTranslation.Single(item => item.ProductId == other.Id))?.Name, Is.EqualTo("Autre"));
+    }
+
+    [Test]
     public async Task Many_to_many_updates_identify_the_composite_owner_by_both_columns()
     {
         var product = Require(await Product.CreateWithError(new Product()));

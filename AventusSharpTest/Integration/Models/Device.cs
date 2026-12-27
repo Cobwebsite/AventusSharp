@@ -13,6 +13,7 @@ namespace AventusSharpTest.Integration.Models;
 public sealed class GuidRouteDevice : StorableGuid<GuidRouteDevice>
 {
     public string Name { get; set; } = "";
+    public Guid? RepresentativeId { get; set; }
 }
 
 [SqlName("devices")]

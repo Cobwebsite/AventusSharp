@@ -56,8 +56,8 @@ public sealed class DockerLambdaTranslatorMatrixTests
     {
         var parents = GenericDM.Get<TParent>();
         var children = GenericDM.Get<TChild>();
-        AssertSuccess(await children.CreateDelete<TChild>().Where(child => child.Id > 0).RunWithError(), "child cleanup");
-        AssertSuccess(await parents.CreateDelete<TParent>().Where(parent => parent.Id > 0).RunWithError(), "parent cleanup");
+        AssertSuccess(await children.StartDelete<TChild>().Where(child => child.Id > 0).RunWithError(), "child cleanup");
+        AssertSuccess(await parents.StartDelete<TParent>().Where(parent => parent.Id > 0).RunWithError(), "parent cleanup");
 
         var seeded = await parents.CreateWithError(new List<TParent>
         {
@@ -80,7 +80,7 @@ public sealed class DockerLambdaTranslatorMatrixTests
         var count = Expression.Lambda<Func<TParent, int>>(
             Expression.Property(childList, "Count"), parentParameter);
 
-        var result = await parents.CreateQuery<TParent>()
+        var result = await parents.StartQuery<TParent>()
             .Where(predicate)
             .Sort(count, Sort.DESC)
             .Limit(1)
@@ -118,7 +118,7 @@ public sealed class DockerLambdaTranslatorMatrixTests
         where T : class, IStorable, IContainerDevice
     {
         var manager = GenericDM.Get<T>();
-        var cleanup = await manager.CreateDelete<T>()
+        var cleanup = await manager.StartDelete<T>()
             .Where(item => item.Id > 0)
             .RunWithError();
         AssertSuccess(cleanup, "cleanup");
@@ -170,7 +170,7 @@ public sealed class DockerLambdaTranslatorMatrixTests
         var negation = await Query<T>(manager, item => !item.Enabled);
         AssertNames(negation, "boolean negation", "Desk Sensor");
 
-        var page = await manager.CreateQuery<T>()
+        var page = await manager.StartQuery<T>()
             .Where(item => item.Value >= 10)
             .Sort(item => item.Value, Sort.DESC)
             .Limit(2)
@@ -180,7 +180,7 @@ public sealed class DockerLambdaTranslatorMatrixTests
         Assert.That(page.Result!.Select(item => item.Name),
             Is.EqualTo(new[] { "Ceiling Lamp", "Desk Sensor" }));
 
-        var groupedRooms = await manager.CreateQuery<T>()
+        var groupedRooms = await manager.StartQuery<T>()
             .Field(item => item.Room)
             .Group(item => item.Room)
             .Sort(item => item.Room, Sort.ASC)
@@ -190,7 +190,7 @@ public sealed class DockerLambdaTranslatorMatrixTests
             Is.EqualTo(new[] { "Garden", "Kitchen", "Office" }));
 
         var preparedRooms = new List<string>();
-        var preparedCollection = manager.CreateQuery<T>()
+        var preparedCollection = manager.StartQuery<T>()
             .WhereWithParameters(item => preparedRooms.Contains(item.Room));
         var preparedNonEmpty = await preparedCollection.New()
             .Prepare(new List<string> { "Office" })
@@ -230,7 +230,7 @@ public sealed class DockerLambdaTranslatorMatrixTests
         where T : class, IStorable, IContainerDevice
     {
         var manager = GenericDM.Get<T>();
-        var cleanup = await manager.CreateDelete<T>()
+        var cleanup = await manager.StartDelete<T>()
             .Where(item => item.Id > 0)
             .RunWithError();
         AssertSuccess(cleanup, "cleanup");
@@ -273,7 +273,7 @@ public sealed class DockerLambdaTranslatorMatrixTests
         where T : class, IStorable, IContainerDevice
     {
         var manager = GenericDM.Get<T>();
-        var cleanup = await manager.CreateDelete<T>()
+        var cleanup = await manager.StartDelete<T>()
             .Where(item => item.Id > 0)
             .RunWithError();
         AssertSuccess(cleanup, "cleanup");
@@ -298,7 +298,7 @@ public sealed class DockerLambdaTranslatorMatrixTests
         IGenericDM manager,
         Expression<Func<T, bool>> expression)
         where T : class, IStorable =>
-        manager.CreateQuery<T>().Where(expression).RunWithError();
+        manager.StartQuery<T>().Where(expression).RunWithError();
 
     private static void AssertNames<T>(
         ResultWithError<List<T>> result,

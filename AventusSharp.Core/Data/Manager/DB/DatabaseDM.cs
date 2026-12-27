@@ -52,18 +52,18 @@ namespace AventusSharp.Data.Manager.DB
             return base.SetConfiguration(pyramid, config);
         }
 
-        public override sealed IDeleteBuilder<X> CreateDelete<X>()
+        public override sealed IDeleteBuilder<X> StartDelete<X>()
         {
-            return base.CreateDelete<X>();
+            return base.StartDelete<X>();
         }
 
-        public override sealed IQueryBuilder<X> CreateQuery<X>()
+        public override sealed IQueryBuilder<X> StartQuery<X>()
         {
-            return base.CreateQuery<X>();
+            return base.StartQuery<X>();
         }
-        public override sealed IUpdateBuilder<X> CreateUpdate<X>()
+        public override sealed IUpdateBuilder<X> StartUpdate<X>()
         {
-            return base.CreateUpdate<X>();
+            return base.StartUpdate<X>();
         }
         protected override sealed Task<ResultWithError<List<X>>> CreateLogic<X>(List<X> values)
         {
@@ -308,7 +308,7 @@ namespace AventusSharp.Data.Manager.DB
             return typedCanonical;
         }
 
-        public override IQueryBuilder<X> CreateQuery<X>()
+        public override IQueryBuilder<X> StartQuery<X>()
         {
             return new DatabaseQueryBuilder<X>(Storage, this)
             {
@@ -686,7 +686,7 @@ namespace AventusSharp.Data.Manager.DB
             };
         }
 
-        public override IExistBuilder<X> CreateExist<X>()
+        public override IExistBuilder<X> StartExist<X>()
         {
             return new DatabaseExistBuilder<X>(Storage, this);
         }
@@ -694,7 +694,7 @@ namespace AventusSharp.Data.Manager.DB
         #endregion
 
         #region Create
-        public override ICreateBuilder<X> CreateCreate<X>()
+        public override ICreateBuilder<X> StartCreate<X>()
         {
             return new DatabaseCreateBuilder<X>(Storage, this);
         }
@@ -844,7 +844,7 @@ namespace AventusSharp.Data.Manager.DB
         #endregion
 
         #region Update
-        public override IUpdateBuilder<X> CreateUpdate<X>()
+        public override IUpdateBuilder<X> StartUpdate<X>()
         {
             return new DatabaseUpdateBuilder<X>(Storage, this, NeedLocalCache);
         }
@@ -911,7 +911,7 @@ namespace AventusSharp.Data.Manager.DB
         #endregion
 
         #region Delete
-        public override IDeleteBuilder<X> CreateDelete<X>()
+        public override IDeleteBuilder<X> StartDelete<X>()
         {
             return new DatabaseDeleteBuilder<X>(Storage, this, NeedLocalCache);
         }

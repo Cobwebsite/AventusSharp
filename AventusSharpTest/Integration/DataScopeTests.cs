@@ -1,10 +1,12 @@
 using AventusSharp.Data.Manager;
 using AventusSharp.Data.Manager.DB;
+using AventusSharp.Data.Attributes;
 using AventusSharp.AspNetCore.Hosting;
 using AventusSharp.Hosting;
 using AventusSharpTest.Integration.Models;
 using Microsoft.AspNetCore.Http;
 using NUnit.Framework;
+using System.Linq.Expressions;
 
 namespace AventusSharpTest.Integration;
 
@@ -12,6 +14,64 @@ namespace AventusSharpTest.Integration;
 [NonParallelizable]
 public sealed class DataScopeTests
 {
+    private sealed class RepresentativeScope(bool useEnumerable) : Scope<GuidRouteDevice>
+    {
+        public Guid[] Ids { get; set; } = [];
+
+        public override Expression<Func<GuidRouteDevice, bool>> Where(IAventusContext? context)
+        {
+            Guid[] ids = Ids;
+            if (useEnumerable)
+                return item => item.RepresentativeId.HasValue && Enumerable.Contains(ids, item.RepresentativeId.Value);
+
+            return item => item.RepresentativeId.HasValue && ids.Contains(item.RepresentativeId.Value);
+        }
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task Scope_matches_nullable_guid_against_the_current_array(bool useEnumerable)
+    {
+        var allowed = await GuidRouteDevice.CreateWithError(new GuidRouteDevice { Name = "Allowed", RepresentativeId = Guid.NewGuid() });
+        var excluded = await GuidRouteDevice.CreateWithError(new GuidRouteDevice { Name = "Excluded", RepresentativeId = Guid.NewGuid() });
+        var unassigned = await GuidRouteDevice.CreateWithError(new GuidRouteDevice { Name = "Unassigned" });
+        Assert.That(allowed.Success && excluded.Success && unassigned.Success, Is.True);
+
+        RepresentativeScope scope = new(useEnumerable) { Ids = [allowed.Result!.RepresentativeId!.Value, Guid.NewGuid()] };
+        var manager = (SimpleDatabaseDM<GuidRouteDevice>)GenericDM.Get<GuidRouteDevice>();
+        var query = manager.StartQuery<GuidRouteDevice>().WithScope(scope);
+
+        var matching = await query.RunWithError();
+        Assert.That(matching.Success, Is.True, IntegrationEnvironment.ErrorMessages(matching.Errors));
+        Assert.That(matching.Result!.Select(item => item.Id), Is.EqualTo(new[] { allowed.Result.Id }));
+
+        scope.Ids = [];
+        var empty = await query.RunWithError();
+        Assert.That(empty.Success, Is.True, IntegrationEnvironment.ErrorMessages(empty.Errors));
+        Assert.That(empty.Result, Is.Empty);
+    }
+
+    [Test]
+    public async Task Prepared_guid_array_is_bound_when_the_query_runs()
+    {
+        var created = await GuidRouteDevice.CreateWithError(new GuidRouteDevice { Name = "Prepared" });
+        Assert.That(created.Success, Is.True, IntegrationEnvironment.ErrorMessages(created.Errors));
+        Guid id = created.Result!.Id;
+
+        var manager = (SimpleDatabaseDM<GuidRouteDevice>)GenericDM.Get<GuidRouteDevice>();
+        Guid[] ids = [];
+        var prepared = manager.StartQuery<GuidRouteDevice>()
+            .WhereWithParameters(item => ids.Contains(item.Id));
+
+        var matching = await prepared.New().Prepare(new[] { id, Guid.NewGuid() }).RunWithError();
+        Assert.That(matching.Success, Is.True, IntegrationEnvironment.ErrorMessages(matching.Errors));
+        Assert.That(matching.Result!.Select(item => item.Id), Is.EqualTo(new[] { id }));
+
+        var empty = await prepared.New().Prepare(Array.Empty<Guid>()).RunWithError();
+        Assert.That(empty.Success, Is.True, IntegrationEnvironment.ErrorMessages(empty.Errors));
+        Assert.That(empty.Result, Is.Empty);
+    }
+
     [SetUp]
     public async Task SetUp()
     {

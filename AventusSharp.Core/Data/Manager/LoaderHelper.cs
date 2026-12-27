@@ -173,7 +173,7 @@ public class LoaderHelper
 
             if (keys.Count > 0)
             {
-                var query = dmX.CreateQuery<X>();
+                var query = dmX.StartQuery<X>();
                 var table = (dmX as IDatabaseDM)?.Storage.GetTableInfo(typeof(X));
                 if (table == null && typeof(IStorable).IsAssignableFrom(typeof(X)))
                 {

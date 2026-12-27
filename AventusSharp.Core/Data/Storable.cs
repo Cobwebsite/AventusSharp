@@ -75,7 +75,7 @@ namespace AventusSharp.Data
 
     [ForceInherit]
     [NoExport]
-    public abstract class Storable<T> : IStorable where T : IStorable
+    public abstract class Storable<T> : StorableOperations<T>, IStorable where T : IStorable
     {
         public static T OnlyId(int id)
         {
@@ -83,54 +83,9 @@ namespace AventusSharp.Data
             el.Id = id;
             return el;
         }
-        public static void EnableDebug()
-        {
-            var st = DBStorage.GetFrom<T>();
-            if (st != null)
-            {
-                st.Debug = true;
-            }
-        }
-        public static void DisableDebug()
-        {
-            var st = DBStorage.GetFrom<T>();
-            if (st != null)
-            {
-                st.Debug = false;
-            }
-        }
 
         [Primary, AutoIncrement]
         public virtual int Id { get; set; }
-
-        public static Task<List<T>> GetAll()
-        {
-            return GenericDM.Get<T>().GetAll<T>();
-        }
-        public static Task<ResultWithError<List<T>>> GetAllWithError()
-        {
-            return GenericDM.Get<T>().GetAllWithError<T>();
-        }
-        public static IQueryBuilder<T> StartQuery()
-        {
-            return GenericDM.Get<T>().CreateQuery<T>();
-        }
-        public static ICreateBuilder<T> StartCreate()
-        {
-            return GenericDM.Get<T>().CreateCreate<T>();
-        }
-        public static IUpdateBuilder<T> StartUpdate()
-        {
-            return GenericDM.Get<T>().CreateUpdate<T>();
-        }
-        public static IDeleteBuilder<T> StartDelete()
-        {
-            return GenericDM.Get<T>().CreateDelete<T>();
-        }
-        public static IExistBuilder<T> StartExist()
-        {
-            return GenericDM.Get<T>().CreateExist<T>();
-        }
 
         public static Task<T?> GetById(int id)
         {
@@ -157,110 +112,7 @@ namespace AventusSharp.Data
             return GenericDM.Get<T>().GetByIdsWithError<T>(ids.ToList());
         }
 
-
-        public static Task<List<T>> Where(Expression<Func<T, bool>> func)
-        {
-            return GenericDM.Get<T>().Where(func);
-        }
-        public static Task<ResultWithError<List<T>>> WhereWithError(Expression<Func<T, bool>> func)
-        {
-            return GenericDM.Get<T>().WhereWithError(func);
-        }
-
-        public static Task<T?> Single(Expression<Func<T, bool>> func)
-        {
-            return GenericDM.Get<T>().Single(func);
-        }
-        public static Task<ResultWithError<T>> SingleWithError(Expression<Func<T, bool>> func)
-        {
-            return GenericDM.Get<T>().SingleWithError(func);
-        }
-
-        public static Task<bool> Exist(Expression<Func<T, bool>> func)
-        {
-            return GenericDM.Get<T>().Exist(func);
-        }
-        public static Task<ResultWithError<bool>> ExistWithError(Expression<Func<T, bool>> func)
-        {
-            return GenericDM.Get<T>().ExistWithError(func);
-        }
-
         #region Create
-        /// <summary>
-        /// Create inside the DM a bunch of elements and return them
-        /// If something went wrong an empty list will be returned
-        /// </summary>
-        /// <param name="values"></param>
-        /// <returns></returns>
-        public static async Task<List<T>> Create(List<T> values)
-        {
-            if (values != null && values.Count > 0)
-            {
-                return await GenericDM.Get<T>().Create(values);
-            }
-            return new List<T>();
-        }
-        /// <summary>
-        /// Create inside the DM a bunch of elements and return them
-        /// </summary>
-        /// <param name="values"></param>
-        /// <returns></returns>
-        public static async Task<ResultWithError<List<T>>> CreateWithError(List<T> values)
-        {
-            if (values != null && values.Count > 0)
-            {
-                return await GenericDM.Get<T>().CreateWithError(values);
-            }
-
-            ResultWithError<List<T>> result = new();
-            // result.Errors.Add(new DataError(DataErrorCode.NoItemProvided, "You must provide values to create"));
-            result.Result = new List<T>();
-            return result;
-        }
-        /// <summary>
-        /// Create inside the DM a bunch of elements and return them
-        /// If something went wrong an empty list will be returned
-        /// </summary>
-        /// <param name="values"></param>
-        /// <param name="options"></param>
-        /// <returns></returns>
-        public static async Task<bool> BulkCreate(List<T> values, BulkCreateOptions? options = null)
-        {
-            return (await BulkCreateWithError(values, options)).Success;
-        }
-        /// <summary>
-        /// Create inside the DM a bunch of elements and return them
-        /// </summary>
-        /// <param name="values"></param>
-        /// <param name="options"></param>
-        /// <returns></returns>
-        public static async Task<VoidWithError> BulkCreateWithError(List<T> values, BulkCreateOptions? options = null)
-        {
-            return await GenericDM.Get<T>().BulkCreateWithError(values, options);
-        }
-        /// <summary>
-        /// Create the value inside the DM and return it
-        /// If something went wrong a null is returned
-        /// </summary>
-        /// <param name="value"></param>
-        /// <returns></returns>
-        public static async Task<T?> Create(T value)
-        {
-            if (value != null)
-            {
-                return await GenericDM.Get<T>().Create(value);
-            }
-            return default;
-        }
-        /// <summary>
-        /// Create the value inside the DM and return it
-        /// </summary>
-        /// <param name="value"></param>
-        /// <returns></returns>
-        public static async Task<ResultWithError<T>> CreateWithError(T value)
-        {
-            return await GenericDM.Get<T>().CreateWithError(value);
-        }
         /// <summary>
         /// Create the current element inside the DM
         /// </summary>
@@ -297,60 +149,6 @@ namespace AventusSharp.Data
         #endregion
 
         #region Update
-        /// <summary>
-        /// Update inside the DM a bunch of elements and return them
-        /// If something went wrong an empty list will be returned
-        /// </summary>
-        /// <param name="values"></param>
-        /// <returns></returns>
-        public static async Task<List<T>> Update(List<T> values)
-        {
-            if (values != null && values.Count > 0)
-            {
-                return await GenericDM.Get<T>().Update(values);
-            }
-            return new List<T>();
-        }
-        /// <summary>
-        /// Update inside the DM a bunch of elements and return them
-        /// </summary>
-        /// <param name="values"></param>
-        /// <returns></returns>
-        public static async Task<ResultWithError<List<T>>> UpdateWithError(List<T> values)
-        {
-            if (values != null && values.Count > 0)
-            {
-                return await GenericDM.Get<T>().UpdateWithError(values);
-            }
-
-            ResultWithError<List<T>> result = new();
-            // result.Errors.Add(new DataError(DataErrorCode.NoItemProvided, "You must provide values to Update"));
-            result.Result = new List<T>();
-            return result;
-        }
-        /// <summary>
-        /// Update the value inside the DM and return it
-        /// If something went wrong a null is returned
-        /// </summary>
-        /// <param name="value"></param>
-        /// <returns></returns>
-        public static async Task<T?> Update(T value)
-        {
-            if (value != null)
-            {
-                return await GenericDM.Get<T>().Update(value);
-            }
-            return default;
-        }
-        /// <summary>
-        /// Update the value inside the DM and return it
-        /// </summary>
-        /// <param name="value"></param>
-        /// <returns></returns>
-        public static async Task<ResultWithError<T>> UpdateWithError(T value)
-        {
-            return await GenericDM.Get<T>().UpdateWithError(value);
-        }
         /// <summary>
         /// Update the current element inside the DM
         /// </summary>
@@ -391,20 +189,6 @@ namespace AventusSharp.Data
         /// Delete inside the DM a bunch of elements and return them
         /// If something went wrong an empty list will be returned
         /// </summary>
-        /// <param name="values"></param>
-        /// <returns></returns>
-        public static async Task<List<T>> Delete(List<T> values)
-        {
-            if (values != null && values.Count > 0)
-            {
-                return await GenericDM.Get<T>().Delete(values);
-            }
-            return new List<T>();
-        }
-        /// <summary>
-        /// Delete inside the DM a bunch of elements and return them
-        /// If something went wrong an empty list will be returned
-        /// </summary>
         /// <param name="ids"></param>
         /// <returns></returns>
         public static async Task<List<T>> Delete(List<int> ids)
@@ -418,23 +202,6 @@ namespace AventusSharp.Data
                 }
             }
             return new List<T>();
-        }
-        /// <summary>
-        /// Delete inside the DM a bunch of elements and return them
-        /// </summary>
-        /// <param name="values"></param>
-        /// <returns></returns>
-        public static async Task<ResultWithError<List<T>>> DeleteWithError(List<T> values)
-        {
-            if (values != null && values.Count > 0)
-            {
-                return await GenericDM.Get<T>().DeleteWithError(values);
-            }
-
-            ResultWithError<List<T>> result = new();
-            // result.Errors.Add(new DataError(DataErrorCode.NoItemProvided, "You must provide values to Delete"));
-            result.Result = new List<T>();
-            return result;
         }
         /// <summary>
         /// Delete inside the DM a bunch of elements and return them
@@ -458,20 +225,6 @@ namespace AventusSharp.Data
             result.Result = new List<T>();
             return result;
         }
-        /// <summary>
-        /// Delete the value inside the DM and return it
-        /// If something went wrong a null is returned
-        /// </summary>
-        /// <param name="value"></param>
-        /// <returns></returns>
-        public static async Task<T?> Delete(T value)
-        {
-            if (value != null)
-            {
-                return await GenericDM.Get<T>().Delete(value);
-            }
-            return default;
-        }
 
         public static async Task<T?> Delete(int id)
         {
@@ -491,15 +244,6 @@ namespace AventusSharp.Data
                 resultTemp.Errors = await resultTemp.Result.DeleteWithError();
             }
             return resultTemp;
-        }
-        /// <summary>
-        /// Delete the value inside the DM and return it
-        /// </summary>
-        /// <param name="value"></param>
-        /// <returns></returns>
-        public static async Task<ResultWithError<T>> DeleteWithError(T value)
-        {
-            return await GenericDM.Get<T>().DeleteWithError(value);
         }
 
         /// <summary>
@@ -643,7 +387,6 @@ namespace AventusSharp.Data
             return result;
         }
 
-
         /// <summary>
         /// Allow to load the list of real object from a list of ids on the same element
         /// </summary>
@@ -761,6 +504,5 @@ namespace AventusSharp.Data
         }
         #endregion
     }
-
 
 }
